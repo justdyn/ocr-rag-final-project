@@ -109,7 +109,7 @@ def with_threshold(fields: dict[str, Any], min_confidence: float) -> dict[str, A
 
 def compute_document_total(fields: dict[str, Any]) -> int:
     """Always sum line totals in Python — never ask an LLM to sum."""
-    return sum(l["line_total"] for l in fields["lines"])
+    return sum(l["line_total"] for l in fields["lines"] if l.get("included", True))
 
 
 _STUB_TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "templates" / "spj" / "accountability_stub.html"
@@ -152,10 +152,28 @@ def extract_spby_header(text: str) -> dict:
     mak = m_mak.group(1).strip() if m_mak else None
     nomor = None
     for line in text.splitlines():
-        if line.startswith("Nomor"):
+        if line.startswith("Nomor") and ":" in line:
             rest = line.split(":", 1)[1].strip()
             nomor = rest if rest else None
             break
     m_amount = re.search(r"melakukan pembayaran sejumlah\s*([0-9]+)", text)
     amount_idr = int(m_amount.group(1)) if m_amount else None
     return {"date": date, "amount_idr": amount_idr, "uraian": uraian, "payee": payee, "mak": mak, "nomor": nomor}
+
+
+def spby_header_line(text: str) -> dict[str, Any] | None:
+    """Build a draft line from a SPBY header when no item lines are available."""
+    header = extract_spby_header(text)
+    amount = header["amount_idr"]
+    if amount is None:
+        return None
+
+    qty = 1
+    return {
+        "desc": header["uraian"] or header["payee"] or "Pembayaran SPBY",
+        "qty": qty,
+        "unit_price": amount,
+        "line_total": qty * amount,
+        "chunk_id": None,
+        "confidence": _line_confidence(False),
+    }

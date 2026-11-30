@@ -94,6 +94,41 @@ async def _setup():
     return client, current, Session
 
 
+def test_post_draft_uses_spby_header_when_members_have_no_lines():
+    async def run():
+        client, _, Session = await _setup()
+        async with Session() as db:
+            db.add(_file("f_header", "u1", {
+                "fields": {"lines": []},
+                "text": "Kepada\nSiti\nUntuk Pembayaran\nHonor instruktur\nKegiatan\n"
+                        "melakukan pembayaran sejumlah",
+            }))
+            db.add(_file("f_amount", "u1", {"text": "310000"}))
+            db.add(KnowledgeFile(id="kf_header", knowledge_id="k2", file_id="f_header", created_at=NOW))
+            db.add(KnowledgeFile(id="kf_amount", knowledge_id="k2", file_id="f_amount", created_at=NOW + 1))
+            await db.commit()
+
+        async with client as c:
+            res = await c.post("/api/knowledge/k2/spj/draft")
+            assert res.status_code == 200, res.text
+            body = res.json()
+            assert body["fields"]["lines"] == [{
+                "desc": "Honor instruktur",
+                "qty": 1,
+                "unit_price": 310000,
+                "line_total": 310000,
+                "chunk_id": None,
+                "confidence": 0.6,
+            }]
+            assert body["fields"]["below_threshold"] is False
+            assert body["document_total_computed"] == 310000
+            draft_url = f"/api/spj/drafts/{body['id']}"
+            assert (await c.post(f"{draft_url}/confirm")).status_code == 200
+            assert (await c.get(f"{draft_url}/export")).status_code == 200
+
+    asyncio.run(run())
+
+
 def test_post_draft_concatenates_member_lines():
     async def run():
         client, _, _ = await _setup()
@@ -196,7 +231,11 @@ def test_export_gated_on_confirm_returns_html():
             assert res.status_code == 200, res.text
             assert res.headers["content-type"].startswith("text/html")
             assert res.headers["content-disposition"] == f'attachment; filename="spj-{draft_id}.html"'
-            assert "25,000" in res.text or "25000" in res.text  # recomputed total, not decoy
+            assert "Rp 25000" in res.text
+            assert "SURAT PERINTAH BAYAR" in res.text
+            assert "Bendahara Pengeluaran Pembantu/ BPP" in res.text
+            assert "Penerima uang/Uang Muka Kerja" in res.text
+            assert "A.n. Kuasa Pengguna Anggaran" in res.text
 
             # cross-user → 404
             current["id"] = "u2"
@@ -683,5 +722,228 @@ def test_patch_draft_preserves_confidence_and_extra_fields():
             # Stored qty/unit_price are ints
             assert lines[0]["qty"] == 2
             assert lines[0]["unit_price"] == 5000
+
+    asyncio.run(run())
+
+
+
+def test_conversation_package_isolated_and_frozen(tmp_path, monkeypatch):
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from docx import Document
+    from lxml import etree
+    from PIL import Image
+    from pypdf import PdfReader, PdfWriter
+
+    from app.models.conversation import Conversation
+    from app.services import spj_package
+
+    monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
+    uploaded = {}
+    monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://office.test")
+    monkeypatch.delenv("SPJ_ONLYOFFICE_JWT_SECRET", raising=False)
+
+    def convert(url, *, data, files, **kwargs):
+        import json
+
+        assert url == "http://office.test/converter/from-file"
+        name, content = files["file"]
+        uploaded[name] = content
+        settings = json.loads(data["params"])
+        assert settings["outputtype"] == "pdf"
+        writer = PdfWriter()
+        for _ in range(2 if name.endswith(".xlsx") else 1):
+            writer.add_blank_page(width=595, height=842)
+        output = BytesIO()
+        writer.write(output)
+        return httpx.Response(200, content=output.getvalue(), request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", convert)
+
+    async def run():
+        client, current, session = await _setup()
+        async with session() as db:
+            for chat_id in ("chat-a", "chat-b"):
+                db.add(Conversation(id=chat_id, user_id="u1", knowledge_id="k1",
+                                    created_at=NOW, updated_at=NOW))
+            for index in (1, 2):
+                path = tmp_path / f"photo-{index}.png"
+                Image.new("RGB", (30, 20), (index * 80, 120, 160)).save(path)
+                file = _file(f"f{index}", "u1", {"fields": {
+                    "vendor": "Toko uji", "date": "2026-11-24", "lines": [
+                        {"desc": "Kertas", "qty": 1, "unit_price": 12500,
+                         "line_total": 12500, "confidence": 1.0},
+                    ],
+                }})
+                existing = await db.get(File, file.id)
+                existing.filename = path.name
+                existing.path = str(path)
+                existing.data = file.data
+                existing.status = "ready"
+            receipt = await db.get(File, "f_bare")
+            receipt.path = str(tmp_path / "receipt.pdf")
+            receipt_pdf = PdfWriter()
+            receipt_pdf.add_blank_page(width=400, height=600)
+            receipt_pdf.write(receipt.path)
+            await db.commit()
+
+        async with client as c:
+            first = (await c.post("/api/conversations/chat-a/spj/draft")).json()
+            second = (await c.post("/api/conversations/chat-b/spj/draft")).json()
+            assert first["conversation_id"] == "chat-a"
+            assert not first["fields"].get("purpose")
+            assert first["id"] != second["id"]
+            url = f"/api/spj/drafts/{first['id']}"
+            assert (await c.get(f"{url}/export?format=zip")).status_code == 409
+            changes = {
+                "lines": [
+                    {"qty": 2, "unit_price": 12500, "line_total": 1},
+                    {"qty": 1, "unit_price": 9000, "spby_index": 1},
+                ],
+                "details": {"purpose": "Kebutuhan kegiatan", "recipient_nip": "001234567890123456"},
+                "additional_spby": [{"date": "2026-11-24", "payee": "Toko kedua", "purpose": "Barang kedua"}],
+                "evidence_ids": ["f2", "f1", "f_bare"],
+                "evidence_roles": {"f1": "store_photo", "f2": "goods_photo", "f_bare": "receipt"},
+                "photo_groups": [{"store_photo": "f1", "goods_photo": "f2"}],
+            }
+            mismatch = await c.patch(url, json={**changes, "evidence_roles": {"f1": "receipt", "f2": "goods_photo"}})
+            assert mismatch.status_code == 422
+            photo = tmp_path / "photo-1.png"
+            original_photo = photo.read_bytes()
+            photo.write_bytes(b"invalid image")
+            assert (await c.patch(url, json=changes)).status_code == 422
+            photo.write_bytes(original_photo)
+            saved = await c.patch(url, json=changes)
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["document_total_computed"] == 34000
+            assert saved.json()["spby_summaries"] == [
+                {"total": 25000, "terbilang": "Dua puluh lima ribu rupiah"},
+                {"total": 9000, "terbilang": "Sembilan ribu rupiah"},
+            ]
+            assert saved.json()["fields"]["lines"][0]["file_id"] == "f1"
+            assert (await c.post("/api/conversations/chat-a/spj/draft")).json() == saved.json()
+            assert (await c.get(f"/api/spj/drafts/{second['id']}")).json() == second
+            current["id"] = "u2"
+            assert (await c.post("/api/conversations/chat-a/spj/draft")).status_code == 404
+            assert (await c.get(f"{url}/export?preview=true")).status_code == 404
+            current["id"] = "u1"
+            missing = await c.get(f"{url}/export?preview=true")
+            assert missing.status_code == 422
+            assert missing.json()["detail"] == "Lengkapi SPBY 2: NIP penerima."
+            changes["additional_spby"][0]["recipient_nip"] = "009876543210987654"
+            finished = await c.patch(url, json={**changes, "revision": saved.json()["revision"]})
+            assert finished.status_code == 200, finished.text
+            assert finished.json()["fields"]["recipient_nip"] == "001234567890123456"
+            assert finished.json()["fields"]["additional_spby"][0]["recipient_nip"] == "009876543210987654"
+            assert (await c.get(url)).json() == finished.json()
+            assert (await c.patch(url, json={**changes, "revision": saved.json()["revision"]})).status_code == 409
+            monkeypatch.delenv("SPJ_ONLYOFFICE_URL")
+            assert (await c.get(f"{url}/export?preview=true")).status_code == 503
+            assert (await c.get(url)).json() == finished.json()
+            monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://office.test")
+            preview = await c.get(f"{url}/export?preview=true")
+            assert preview.status_code == 200, preview.text
+            pages = PdfReader(BytesIO(preview.content)).pages
+            assert len(pages) == 4
+            assert pages[-1].mediabox.width == 400
+            assert (await c.post(f"{url}/confirm")).status_code == 409
+            assert (await c.post(f"{url}/confirm", headers={"X-SPJ-Revision": "old"})).status_code == 409
+            confirmed = await c.post(
+                f"{url}/confirm", headers={"X-SPJ-Revision": preview.headers["x-spj-revision"]}
+            )
+            assert confirmed.status_code == 200, confirmed.text
+            assert (await c.patch(url, json=changes)).status_code == 409
+            original = (tmp_path / "photo-2.png").read_bytes()
+            (tmp_path / "photo-2.png").unlink()
+            package = await c.get(f"{url}/export?format=zip")
+            assert package.status_code == 200, package.text
+            assert package.headers["content-type"] == "application/zip"
+            with ZipFile(BytesIO(package.content)) as archive:
+                assert archive.read("SPBY.xlsx") == uploaded["SPBY.xlsx"]
+                assert archive.read("Foto toko dan barang.docx") == uploaded["Foto toko dan barang.docx"]
+                assert archive.read("Bukti/001-photo-2.png") == original
+                workbook = ZipFile(BytesIO(archive.read("SPBY.xlsx")))
+                assert b"<v>9000</v>" in workbook.read("xl/worksheets/sheet2.xml")
+                sheet = workbook.read(spj_package.SHEET)
+                assert b"Dua puluh lima ribu rupiah" in sheet
+                assert b"<v>25000</v>" in sheet
+                assert b"<f>G6</f>" in sheet
+                assert b"<f>F13</f>" in sheet
+                assert b"NIP 001234567890123456" in sheet
+                with ZipFile(spj_package.TEMPLATES / "spby.xlsx") as template:
+                    base = etree.fromstring(template.read(spj_package.SHEET))
+                filled = etree.fromstring(sheet)
+                for address in ("K6", "F22", "B34", "B35", "L34", "L35"):
+                    cell = f".//{{*}}c[@r='{address}']"
+                    assert etree.tostring(filled.find(cell)) == etree.tostring(base.find(cell))
+                document = Document(BytesIO(archive.read("Foto toko dan barang.docx")))
+                assert len(document.inline_shapes) == 2
+            pdf = await c.get(f"{url}/export?format=pdf")
+            assert pdf.status_code == 200
+            assert "attachment" in pdf.headers["content-disposition"]
+            assert pdf.content == preview.content
+
+    asyncio.run(run())
+
+
+
+def test_prompt_revision_is_previewed_before_applying(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from app.models.conversation import Conversation
+    from app.services import spj_revision
+
+    async def lookup(_db, **query):
+        assert query["scope_id"] == "k1" and query["user_id"] == "u1"
+        assert "001234567890123456" not in query["query"]
+        assert "009876543" not in query["query"]
+        return SimpleNamespace(results=[
+            SimpleNamespace(file_id="f1", text="Kertas Rp12.500 NIPH. 009876543"),
+            SimpleNamespace(file_id="f_oth", text="Other user's evidence"),
+        ])
+
+    class Provider:
+        async def complete_chat(self, *, messages):
+            assert "001234567890123456" not in messages[1]["content"]
+            assert "009876543" not in messages[1]["content"]
+            context = json.loads(messages[1]["content"])["context"]
+            assert [item["text"] for item in context["sources"]] == ["Kertas Rp12.500 NIPH [identitas disamarkan]"]
+            return json.dumps({"message": "Cek nota.", "changes": [
+                {"section": "spby", "index": 1, "field": "purpose", "value": "Pembelian kertas", "source": 1},
+                {"section": "line", "index": 1, "field": "unit_price", "value": 12500, "source": 1},
+                {"section": "line", "index": 2, "field": "included", "value": False},
+            ]})
+
+    monkeypatch.setattr(get_settings(), "llm_api_key", "test-key")
+    monkeypatch.setattr(spj_revision, "run_query", lookup)
+    monkeypatch.setattr(spj_revision, "get_llm_provider", lambda **_: Provider())
+
+    async def run():
+        client, current, session = await _setup()
+        async with session() as db:
+            db.add(Conversation(id="revision-chat", user_id="u1", knowledge_id="k1",
+                                created_at=NOW, updated_at=NOW))
+            await db.commit()
+        async with client as c:
+            draft = (await c.post("/api/conversations/revision-chat/spj/draft")).json()
+            url = f"/api/spj/drafts/{draft['id']}"
+            request = {"instruction": "Perbaiki harga nota. NIP 001234567890123456. NIPH. 009876543."}
+            current["id"] = "u2"
+            assert (await c.post(f"{url}/suggest", json=request)).status_code == 404
+            current["id"] = "u1"
+            result = await c.post(f"{url}/suggest", json=request)
+            assert result.status_code == 200, result.text
+            proposal = result.json()
+            assert proposal["changes"][0]["source"]["file_id"] == "f1"
+            assert proposal["changes"][2]["after"] is False
+            assert (await c.get(url)).json() == draft
+
+            payload = {**proposal["patch"], "revision": proposal["revision"]}
+            saved = await c.patch(url, json=payload)
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["fields"]["purpose"] == "Pembelian kertas"
+            assert saved.json()["fields"]["lines"][0]["line_total"] == 12500
+            assert (await c.patch(url, json=payload)).status_code == 409
 
     asyncio.run(run())

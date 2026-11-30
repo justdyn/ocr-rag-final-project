@@ -1,0 +1,172 @@
+[
+  {
+    "query": "Berapa nomor SPJ-014?",
+    "gold": [
+      "A.pdf"
+    ],
+    "mode": "hybrid",
+    "ranked": [
+      "A.pdf",
+      "H.pdf",
+      "C.pdf"
+    ],
+    "recall_at_3": 1.0,
+    "latency_ms": 164.1
+  },
+  {
+    "query": "Berapa nomor SPJ-014?",
+    "gold": [
+      "A.pdf"
+    ],
+    "mode": "vector_only",
+    "ranked": [
+      "H.pdf",
+      "B.png",
+      "C.pdf"
+    ],
+    "recall_at_3": 0.0,
+    "latency_ms": 87.5
+  },
+  {
+    "query": "Kapan dokumen SPJ-014 dibuat?",
+    "gold": [
+      "A.pdf"
+    ],
+    "mode": "hybrid",
+    "ranked": [
+      "A.pdf",
+      "B.png",
+      "C.pdf"
+    ],
+    "recall_at_3": 1.0,
+    "latency_ms": 93.7
+  },
+  {
+    "query": "Kapan dokumen SPJ-014 dibuat?",
+    "gold": [
+      "A.pdf"
+    ],
+    "mode": "vector_only",
+    "ranked": [
+      "B.png",
+      "C.pdf",
+      "H.pdf"
+    ],
+    "recall_at_3": 0.0,
+    "latency_ms": 81.1
+  },
+  {
+    "query": "Dokumen pengeluaran saat bepergian untuk tugas",
+    "gold": [
+      "A.pdf"
+    ],
+    "mode": "hybrid",
+    "ranked": [
+      "C.pdf",
+      "D.png",
+      "H.pdf"
+    ],
+    "recall_at_3": 0.0,
+    "latency_ms": 86.4
+  },
+  {
+    "query": "Dokumen pengeluaran saat bepergian untuk tugas",
+    "gold": [
+      "A.pdf"
+    ],
+    "mode": "vector_only",
+    "ranked": [
+      "C.pdf",
+      "D.png",
+      "A.pdf"
+    ],
+    "recall_at_3": 1.0,
+    "latency_ms": 215.1
+  },
+  {
+    "query": "Berapa total pembelian bahan Rp125.000?",
+    "gold": [
+      "B.png"
+    ],
+    "mode": "hybrid",
+    "ranked": [
+      "B.png",
+      "H.pdf",
+      "A.pdf"
+    ],
+    "recall_at_3": 1.0,
+    "latency_ms": 79.0
+  },
+  {
+    "query": "Berapa total pembelian bahan Rp125.000?",
+    "gold": [
+      "B.png"
+    ],
+    "mode": "vector_only",
+    "ranked": [
+      "B.png",
+      "A.pdf",
+      "H.pdf"
+    ],
+    "recall_at_3": 1.0,
+    "latency_ms": 72.9
+  },
+  {
+    "query": "Cari bukti transaksi dengan referensi INV-08",
+    "gold": [
+      "D.png"
+    ],
+    "mode": "hybrid",
+    "ranked": [
+      "D.png",
+      "H.pdf",
+      "C.pdf"
+    ],
+    "recall_at_3": 1.0,
+    "latency_ms": 77.1
+  },
+  {
+    "query": "Cari bukti transaksi dengan referensi INV-08",
+    "gold": [
+      "D.png"
+    ],
+    "mode": "vector_only",
+    "ranked": [
+      "D.png",
+      "C.pdf",
+      "H.pdf"
+    ],
+    "recall_at_3": 1.0,
+    "latency_ms": 103.8
+  },
+  {
+    "query": "Berapa total perjalanan dinas dan pembelian bahan?",
+    "gold": [
+      "A.pdf",
+      "B.png"
+    ],
+    "mode": "hybrid",
+    "ranked": [
+      "B.png",
+      "A.pdf",
+      "H.pdf"
+    ],
+    "recall_at_3": 1.0,
+    "latency_ms": 92.9
+  },
+  {
+    "query": "Berapa total perjalanan dinas dan pembelian bahan?",
+    "gold": [
+      "A.pdf",
+      "B.png"
+    ],
+    "mode": "vector_only",
+    "ranked": [
+      "A.pdf",
+      "B.png",
+      "H.pdf"
+    ],
+    "recall_at_3": 1.0,
+    "latency_ms": 89.4
+  }
+]

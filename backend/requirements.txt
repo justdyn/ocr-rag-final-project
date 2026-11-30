@@ -39,3 +39,7 @@ email-validator==2.3.0
 
 # Outbound HTTP (LLM provider client — later step)
 httpx==0.28.1
+
+# SPJ Office templates
+python-docx==1.2.0
+lxml==6.1.3

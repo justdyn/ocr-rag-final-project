@@ -170,15 +170,13 @@ describe('messagesFromPersisted', () => {
 })
 
 describe('upsertConversationList', () => {
-  it('prepends within scope and replaces when knowledge changes', () => {
+  it('prepends a chat and keeps other conversations', () => {
     let a = { id: 'a', title: 'A' }
     let b = { id: 'b', title: 'B' }
-    assert.deepEqual(upsertConversationList([a], b, false), [b, a])
-    assert.deepEqual(upsertConversationList([a], { id: 'a', title: 'A2' }, false), [
+    assert.deepEqual(upsertConversationList([a], b), [b, a])
+    assert.deepEqual(upsertConversationList([b, a], { id: 'a', title: 'A2' }), [
       { id: 'a', title: 'A2' },
-    ])
-    assert.deepEqual(upsertConversationList([a, b], { id: 'c', title: 'C' }, true), [
-      { id: 'c', title: 'C' },
+      b,
     ])
   })
 })

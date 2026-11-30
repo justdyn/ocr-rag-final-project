@@ -59,6 +59,9 @@ before(() => {
     if (url.endsWith('/api/conversations/last') && method === 'GET') {
       return Response.json(null)
     }
+    if (url.endsWith('/api/conversations') && method === 'GET') {
+      return Response.json([])
+    }
 
     throw new Error(`Unexpected backend call in test: ${method} ${url}`)
   }) as typeof fetch

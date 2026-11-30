@@ -115,7 +115,7 @@ before(() => {
       return Response.json(KB)
     }
 
-    if (url.endsWith(`/api/knowledge/${KB.id}/conversations`) && method === 'GET') {
+    if (url.endsWith('/api/conversations') && method === 'GET') {
       return Response.json([
         {
           id: CONV.id,
@@ -161,6 +161,10 @@ describe('GET /chat/:conversationId', () => {
     assert.equal(response.status, 200)
     let html = await response.text()
     assert.match(html, /hello/)
+    const importMap = html.match(/<script\b[^>]*type="importmap"[^>]*>([^<]*)<\/script>/)?.[1]
+    assert.ok(importMap, 'expected a browser import map')
+    assert.match(importMap, /"lenis"\s*:\s*"\/assets\//)
+    assert.match(importMap, /"lucide"\s*:\s*"\/assets\//)
   })
 
   it('returns 404 when the conversation is missing', async () => {

@@ -33,11 +33,21 @@ function resolveAssetWatch(): boolean {
 export const assetServer = createAssetServer({
   basePath: '/assets',
   rootDir,
-  fileMap: {
-    'app/*path': 'app/*path',
-    'node_modules/*path': 'node_modules/*path',
+  mounts: {
+    app: 'app',
+    node_modules: 'node_modules',
   },
-  allow: [
+  allowPackages: [
+    'remix',
+    '@remix-run/ui',
+    'framer-motion',
+    'lenis',
+    'lucide',
+    'mdast-util-from-markdown',
+    'mdast-util-gfm',
+    'micromark-extension-gfm',
+  ],
+  allowFiles: [
     'app/assets/**',
     'app/actions/**',
     'app/ui/**',
@@ -46,7 +56,7 @@ export const assetServer = createAssetServer({
     'node_modules/**',
     `${realNodeModulesDir}/**`,
   ],
-  deny: ['app/**/*.server.*'],
+  denyFiles: ['app/**/*.server.*'],
   watch: resolveAssetWatch(),
   sourceMaps: process.env.NODE_ENV === 'development' ? 'external' : undefined,
   scripts: {

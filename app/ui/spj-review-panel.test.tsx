@@ -1,12 +1,12 @@
 /**
- * SPJ Review panel component test (node:test + @remix-run/ui/test + linkedom).
+ * SPJ Review panel component test (node:test + remix/component/test + linkedom).
  * Verifies Confirm POST call, Download link wiring, and empty-state rendering.
  */
 import assert from 'node:assert/strict'
 import { describe, it, before, after } from 'node:test'
 import { parseHTML } from 'linkedom'
 
-// --- DOM shim (must run before any remix/ui import) -------------------------
+// --- DOM shim (must run before any remix/component import) -------------------------
 let dom = parseHTML('<!doctype html><html><body></body></html>')
 let globals = globalThis as Record<string, unknown>
 for (let key of [
@@ -57,7 +57,7 @@ after(() => {
 })
 
 // --- dynamic imports after the shim -----------------------------------------
-let { render } = await import('@remix-run/ui/test')
+let { render } = await import('remix/component/test')
 let { routes } = await import('../routes.ts')
 let { SHELL_COPY } = await import('../utils/chat-shell-copy.ts')
 let { SpjReviewPanel } = await import('./spj-review-panel.tsx')
@@ -65,6 +65,7 @@ let { SpjReviewPanel } = await import('./spj-review-panel.tsx')
 function makeDraft(overrides: Partial<{
   id: string
   knowledge_id: string
+  conversation_id?: string | null
   fields: {
     vendor: string
     date: string
@@ -79,6 +80,7 @@ function makeDraft(overrides: Partial<{
   return {
     id: 'draft-1',
     knowledge_id: 'kb-1',
+    conversation_id: null as string | null,
     fields: {
       vendor: 'PT Vendor',
       date: '2026-01-15',
@@ -95,6 +97,27 @@ function makeDraft(overrides: Partial<{
 }
 
 describe('spj-review-panel component', () => {
+  it('offers only evidence with the matching role in each photo slot', () => {
+    const draft = makeDraft({ conversation_id: 'chat-a' })
+    const fields = {
+      ...draft.fields,
+      evidence: [
+        { id: 'receipt', name: 'nota.jpg', receipt_hint: true },
+        { id: 'store', name: 'toko.jpg' },
+        { id: 'goods', name: 'barang.jpg' },
+      ],
+      evidence_roles: { receipt: 'receipt', store: 'store_photo', goods: 'goods_photo' },
+      photo_groups: [{}],
+    }
+    const view = render(<SpjReviewPanel initialDraft={{ ...draft, fields }} />)
+    const root = view.$('[data-spj-review-panel]')!
+    const options = [...root.querySelectorAll('fieldset select')].map((select) =>
+      [...select.querySelectorAll('option')].map((option) => option.value))
+    assert.deepEqual(options, [['', 'store'], ['', 'goods']])
+    assert.match(root.textContent ?? '', /Dugaan nota dari OCR/)
+    view.cleanup()
+  })
+
   it('renders lines table with desc, qty, unit_price, line_total', () => {
     let view = render(<SpjReviewPanel initialDraft={makeDraft()} />)
     let root = view.$('[data-spj-review-panel]')
@@ -177,6 +200,89 @@ describe('spj-review-panel component', () => {
     let downloadLink = panel.querySelector('a[href*="/export"]')
     assert.ok(downloadLink)
     assert.equal(downloadLink.getAttribute('data-disabled'), 'false')
+    view.cleanup()
+  })
+
+  it('reviews an LLM proposal before saving and uses read-only amounts in chat drafts', async () => {
+    let writes = 0
+    const draft = makeDraft({ conversation_id: 'chat-a' })
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith('/suggest')) {
+        assert.equal(JSON.parse(String(init?.body)).instruction, 'Perbaiki uraian')
+        return Response.json({
+          message: 'Usulan',
+          revision: 'revision-1',
+          patch: { details: { purpose: 'Pembelian kertas' } },
+          changes: [{
+            section: 'spby', index: 1, field: 'purpose', before: '', after: 'Pembelian kertas',
+            source: { file_id: 'file-1', name: 'Nota.pdf', excerpt: 'Kertas' },
+          }],
+        })
+      }
+      writes++
+      assert.equal(init?.method, 'PATCH')
+      assert.equal(JSON.parse(String(init?.body)).revision, 'revision-1')
+      return Response.json({ ...draft, fields: { ...draft.fields, purpose: 'Pembelian kertas' } })
+    }
+    let view = render(<SpjReviewPanel initialDraft={draft} />)
+    const root = view.$('[data-spj-review-panel]')!
+    assert.equal(root.querySelectorAll('input[type=number]').length, 0)
+    const prompt = root.querySelector('textarea')!
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 40))
+    const request = async () => {
+      prompt.value = 'Perbaiki uraian'
+      prompt.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+      root.querySelector('form')!.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
+      await wait()
+    }
+    const button = (label: string) => [...root.querySelectorAll('button')].find((item) => item.textContent === label)!
+    await request()
+    assert.ok(root.querySelector('a[href="/files/file-1/content"]'))
+    assert.equal(writes, 0)
+    button('Tolak usulan').click()
+    await wait()
+    assert.equal(writes, 0)
+    await request()
+    button('Terapkan revisi').click()
+    await wait()
+    assert.equal(writes, 1)
+    assert.match(root.textContent ?? '', /Pembelian kertas/)
+    view.cleanup()
+  })
+
+  it('opens the missing SPBY form before fetching preview and saves its NIP as text', async () => {
+    const draft = makeDraft({ conversation_id: 'chat-a' })
+    let saved: Record<string, string> | undefined
+    globalThis.fetch = async (url, init) => {
+      assert.ok(!String(url).includes('/export'), 'incomplete form blocks PDF request')
+      const { details } = JSON.parse(String(init?.body))
+      saved = details
+      return Response.json({ ...draft, fields: { ...draft.fields, ...details } })
+    }
+    const view = render(<SpjReviewPanel initialDraft={draft} />)
+    const panel = view.$('[data-spj-review-panel]')!
+    const button = (name: string) => [...panel.querySelectorAll('button')].find((b) => b.textContent === name)!
+    button('Pratinjau PDF').click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const form = panel.querySelector('form[aria-label="Data SPBY 1"]')!
+    assert.ok(form)
+    assert.equal(form.querySelectorAll('[required]').length, 0, 'editing a draft allows partial saves')
+    const nip = form.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!
+    nip.value = '012345678901234567'
+    form.querySelector<HTMLTextAreaElement>('textarea[name="purpose"]')!.value = 'Pembelian alat tulis'
+    form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(saved?.recipient_nip, '012345678901234567')
+    assert.equal(saved?.purpose, 'Pembelian alat tulis')
+    view.cleanup()
+  })
+
+  it('offers both exports after confirmation', () => {
+    let view = render(<SpjReviewPanel initialDraft={makeDraft({
+      conversation_id: 'chat-a', confirmed: true,
+    })} />)
+    assert.ok(view.$('a[href$="?format=pdf"]'))
+    assert.ok(view.$('a[href$="?format=zip"]'))
     view.cleanup()
   })
 

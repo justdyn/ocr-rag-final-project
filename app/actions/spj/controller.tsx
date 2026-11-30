@@ -1,7 +1,4 @@
-/**
- * SPJ BFF (Phase B4+B5) — draft create/show/confirm JSON proxy + gated HTML
- * export passthrough + review UI. Totals/ownership stay upstream. PATCH (Phase E).
- */
+/** SPJ review page, authenticated draft actions, and streamed packages. */
 import { createController } from 'remix/router'
 
 import { FilesApiError } from '../../data/files.ts'
@@ -10,7 +7,9 @@ import {
   createSpjDraft,
   exportSpjDraft,
   getSpjDraft,
+  openSpjDraft,
   patchSpjDraft,
+  suggestSpjRevision,
 } from '../../data/spj.ts'
 import { loadChatShellServerContext } from '../../data/shell-context.ts'
 import { requireAuthFromSession } from '../../middleware/require-auth.ts'
@@ -20,7 +19,7 @@ import { SpjReviewPanel, type SpjDraftSerializable } from '../../ui/spj-review-p
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
 
 function asErrorResponse(error: unknown, fallback: string): Response {
-  if (error instanceof FilesApiError && error.status < 500) {
+  if (error instanceof FilesApiError && error.status <= 503) {
     return Response.json({ error: error.message }, { status: error.status })
   }
   let message = error instanceof Error ? error.message : fallback
@@ -41,6 +40,17 @@ export default createController(routes.spj, {
       }
     },
 
+    async open({ session, params }) {
+      let auth = requireAuthFromSession(session, routes.home.href())
+      if (auth instanceof Response) return auth
+
+      try {
+        return Response.json(await openSpjDraft(auth, params.conversationId))
+      } catch (error) {
+        return asErrorResponse(error, 'Draft lookup failed.')
+      }
+    },
+
     async show({ session, params }) {
       let auth = requireAuthFromSession(session, routes.home.href())
       if (auth instanceof Response) return auth
@@ -53,15 +63,26 @@ export default createController(routes.spj, {
       }
     },
 
-    async confirm({ session, params }) {
+    async confirm({ session, params, request }) {
       let auth = requireAuthFromSession(session, routes.home.href())
       if (auth instanceof Response) return auth
 
       try {
-        let draft = await confirmSpjDraft(auth, params.draftId)
+        let draft = await confirmSpjDraft(auth, params.draftId, request.headers.get('X-SPJ-Revision'))
         return Response.json(draft)
       } catch (error) {
         return asErrorResponse(error, 'Draft confirm failed.')
+      }
+    },
+
+    async suggest({ session, params, request }) {
+      let auth = requireAuthFromSession(session, routes.home.href())
+      if (auth instanceof Response) return auth
+
+      try {
+        return Response.json(await suggestSpjRevision(auth, params.draftId, await request.json()))
+      } catch (error) {
+        return asErrorResponse(error, 'Usulan revisi gagal dimuat.')
       }
     },
 
@@ -71,20 +92,19 @@ export default createController(routes.spj, {
 
       try {
         let body = await request.json()
-        let lines = Array.isArray(body?.lines) ? body.lines : []
-        let draft = await patchSpjDraft(auth, params.draftId, lines)
+        let draft = await patchSpjDraft(auth, params.draftId, body)
         return Response.json(draft)
       } catch (error) {
         return asErrorResponse(error, 'Draft update failed.')
       }
     },
 
-    async exportDraft({ session, params }) {
+    async exportDraft({ session, params, request }) {
       let auth = requireAuthFromSession(session, routes.home.href())
       if (auth instanceof Response) return auth
 
       try {
-        let upstream = await exportSpjDraft(auth, params.draftId)
+        let upstream = await exportSpjDraft(auth, params.draftId, new URL(request.url).search)
         if (!upstream.ok) {
           // Error bodies are tiny JSON (409 gate, 404 owner miss) — buffer and
           // pass status/body through untouched.
@@ -97,17 +117,12 @@ export default createController(routes.spj, {
             },
           })
         }
-        // HTML attachment passthrough: stream upstream body + headers verbatim.
-        return new Response(upstream.body, {
-          status: 200,
-          headers: {
-            'Content-Type':
-              upstream.headers.get('Content-Type') ?? 'text/html; charset=utf-8',
-            'Content-Disposition':
-              upstream.headers.get('Content-Disposition') ??
-              `attachment; filename="spj-${params.draftId}.html"`,
-          },
-        })
+        let headers = new Headers({ 'Cache-Control': 'private, no-store' })
+        for (let name of ['Content-Type', 'Content-Disposition', 'Content-Length', 'X-SPJ-Revision']) {
+          let value = upstream.headers.get(name)
+          if (value) headers.set(name, value)
+        }
+        return new Response(upstream.body, { headers })
       } catch (error) {
         return asErrorResponse(error, 'Draft export failed.')
       }
@@ -135,19 +150,27 @@ export default createController(routes.spj, {
       let initialDraft: SpjDraftSerializable = {
         id: draft.id,
         knowledge_id: draft.knowledge_id,
+        conversation_id: draft.conversation_id,
         fields: draft.fields as SpjDraftSerializable['fields'],
         document_total_computed: draft.document_total_computed,
         confirmed: draft.confirmed,
+        revision: draft.revision,
+        spby_summaries: draft.spby_summaries,
       }
 
       return render(
         <AppShellPage
           title="SPJ Review"
           pageTitle={SHELL_COPY.spjReviewTitle}
+          trailingActionHref={draft.conversation_id
+            ? routes.chat.show.href({ conversationId: draft.conversation_id })
+            : routes.home.href()}
+          trailingActionLabel="Close SPJ review"
+          trailingActionIcon="close"
           authenticated
           activeNav="chat"
           activeKnowledgeId={shell.activeKnowledgeId}
-          activeConversationId={shell.activeConversationId}
+          activeConversationId={draft.conversation_id ?? null}
           conversations={shell.conversations}
           userName={shell.userName}
           userEmail={shell.userEmail}

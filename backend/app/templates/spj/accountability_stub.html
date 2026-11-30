@@ -2,22 +2,81 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <title>Surat Pertanggungjawaban (Stub)</title>
+  <title>Surat Perintah Bayar</title>
+  <style>
+    @page { size: A4 portrait; }
+    body { max-width: 48rem; margin: 2rem auto; padding: 0 1rem; font: 11pt Arial, sans-serif; }
+    header, h1 { text-align: center; font-weight: bold; }
+    h1 { font-size: 1.15em; margin-bottom: 0.35em; }
+    .reference { display: flex; justify-content: flex-end; gap: 3em; }
+    .blank { display: inline-block; min-width: 6em; border-bottom: 1px dotted; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25em 1em; }
+    dd { margin: 0; }
+    dd::before { content: ": "; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid; padding: 0.25em 0.5em; text-align: left; }
+    td:nth-child(n+2) { text-align: right; }
+    tr, footer { break-inside: avoid; }
+    footer { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1em; margin-top: 1.5em; }
+    .signer { margin-top: 3em; }
+  </style>
 </head>
 <body>
-  <!-- ponytail: CAMPUS LETTERHEAD TBD — real kop surat asset still open (B2+) -->
-  <header>CAMPUS LETTERHEAD TBD</header>
-  <h1>Surat Pertanggungjawaban (Stub)</h1>
-  <p>Vendor: $vendor</p>
-  <p>Tanggal: $date</p>
-  <table>
-    <thead>
-      <tr><th>Deskripsi</th><th>Qty</th><th>Harga Satuan</th><th>Total</th></tr>
-    </thead>
-    <tbody>
+  <header>
+    KEMENTERIAN PENDIDIKAN,TINGGI, SAINS DAN TEKNOLOGI<br>
+    INSTITUT TEKNOLOGI KALIMANTAN
+  </header>
+  <main>
+    <h1>SURAT PERINTAH BAYAR</h1>
+    <div class="reference">
+      <span>Tanggal : $date</span>
+      <span>Nomor : <span class="blank"></span></span>
+    </div>
+    <p>Saya yang bertanda tangan di bawah ini selaku Pejabat Pembuat Komitmen memerintahkan Bendahara Pengeluaran Pembantu agar
+      melakukan pembayaran sejumlah <strong>Rp $document_total</strong></p>
+    <dl>
+      <dt>Terbilang</dt><dd><span class="blank"></span></dd>
+      <dt>Kepada</dt><dd>$vendor</dd>
+      <dt>Untuk Pembayaran</dt><dd><span class="blank"></span></dd>
+    </dl>
+    <dl>
+      <dt>Atas dasar</dt><dd></dd>
+      <dt>1. Kuitansi/bukti pembelian</dt><dd><span class="blank"></span></dd>
+      <dt>2. Nota/bukti penerimaan<br> barang/jasa (bukti lainnya)</dt><dd><span class="blank"></span></dd>
+    </dl>
+    <div>Dibebankan pada</div>
+    <dl>
+      <dt>Kegiatan / Output/MAK</dt><dd><span class="blank"></span></dd>
+      <dt>Kode</dt><dd><span class="blank"></span></dd>
+      <dt>TKDN</dt><dd><span class="blank"></span></dd>
+    </dl>
+    <table>
+      <thead>
+        <tr><th>Deskripsi</th><th>Qty</th><th>Harga Satuan</th><th>Total</th></tr>
+      </thead>
+      <tbody>
 $rows
-    </tbody>
-  </table>
-  <p><strong>Document Total: $document_total</strong></p>
+      </tbody>
+    </table>
+  </main>
+  <footer>
+    <div>
+      Lunas dibayar tanggal: <span class="blank"></span><br>
+      Bendahara Pengeluaran Pembantu/ BPP<br>
+      Institut Teknologi Kalimantan
+    </div>
+    <div>
+      Diterima tanggal : <span class="blank"></span><br>
+      Penerima uang/Uang Muka Kerja
+    </div>
+    <div>
+      A.n. Kuasa Pengguna Anggaran<br>
+      Pejabat Pembuat Komitmen<br>
+      Institut Teknologi Kalimantan
+    </div>
+    <div class="signer">Nama <span class="blank"></span><br>NIP <span class="blank"></span></div>
+    <div class="signer">Nama <span class="blank"></span><br>NIP <span class="blank"></span></div>
+    <div class="signer">Nama <span class="blank"></span><br>NIP <span class="blank"></span></div>
+  </footer>
 </body>
 </html>

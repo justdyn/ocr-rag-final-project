@@ -3,7 +3,7 @@
  * Composer attach/implicit-KB lives in chat-shell-composer.tsx (§2.2).
  * Viewport follow / ↓ / generating dots: .docs/prd/prds/chat-viewport.md.
  */
-import { clientEntry, ref, type Handle, type SerializableProps } from 'remix/ui'
+import { clientEntry, ref, type Handle, type SerializableProps } from 'remix/component'
 
 import { routes } from '../routes.ts'
 import { ChatDockControls } from './chat-dock-controls.tsx'
@@ -377,7 +377,7 @@ export const ChatShellMainPanel = clientEntry(
       }
 
       function maybeUpsertConversation() {
-        if (!knowledgeId || !state.conversationId) {
+        if (!state.conversationId) {
           return
         }
         let isNewThread =
@@ -396,7 +396,6 @@ export const ChatShellMainPanel = clientEntry(
         lastUpsertedTitle = title
         let now = Math.floor(Date.now() / 1000)
         dispatchConversationUpsert({
-          knowledgeId,
           conversation: {
             id: state.conversationId,
             title,
@@ -478,6 +477,7 @@ export const ChatShellMainPanel = clientEntry(
           authenticated={authenticated}
           knowledgeId={knowledgeId}
           knowledgeName={knowledgeName}
+          conversationId={conversationId}
           streaming={streaming}
           resetGeneration={composerReset}
           onSend={(query, sent) => {

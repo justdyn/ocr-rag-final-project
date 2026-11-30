@@ -100,6 +100,18 @@ async def get_last_conversation_scope(
     )
 
 
+async def list_conversations_for_user(
+    db: AsyncSession, *, user_id: str
+) -> list[ConversationSummary]:
+    """List owned conversations across all knowledge scopes."""
+    rows = await db.scalars(
+        select(Conversation)
+        .where(Conversation.user_id == user_id)
+        .order_by(Conversation.updated_at.desc(), Conversation.id)
+    )
+    return [ConversationSummary.model_validate(row) for row in rows]
+
+
 async def get_conversation_for_user(
     db: AsyncSession,
     *,

@@ -1,13 +1,12 @@
 /**
  * Primary app sidebar — shared chrome for chat shell (app/ui/, §2.1 / §3.5).
  */
-import { clientEntry, on, ref, type Handle, type SerializableProps } from 'remix/ui'
+import { clientEntry, on, ref, type Handle, type SerializableProps } from 'remix/component'
 
 import { routes } from '../routes.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import { SHELL_BRAND, SHELL_LUCIDE_ICON } from '../utils/chat-shell-icons.ts'
+import { SHELL_LUCIDE_ICON } from '../utils/chat-shell-icons.ts'
 import type { ShellNavItem } from '../utils/chat-shell-nav.ts'
-import { chatShellScopeKey } from '../utils/chat-shell-scope.ts'
 import {
   defaultSidebarOpen,
   SIDEBAR_MOBILE_QUERY,
@@ -42,7 +41,7 @@ import {
   sidebarTrackStyle,
   sidebarSectionLabelStyle,
 } from './styles/chat-shell/sidebar-styles.ts'
-import { BrandLogo } from './chat-shell/brand-logo.tsx'
+import { TenshoSvg } from './tensho-svg.tsx'
 import { LucideIcon } from './chat-shell/lucide-icon.tsx'
 import {
   accountAvatar,
@@ -117,14 +116,14 @@ export const ChatSidebar = clientEntry(
     let accountMenuEl: HTMLElement | null = null
     let accountRootEl: HTMLElement | null = null
     // Setup-scope copies of SSR props so client-created chats can appear without reload.
-    let knowledgeId = handle.props.activeKnowledgeId ?? null
     let activeConversationId = handle.props.activeConversationId ?? null
     let conversations: ConversationSummary[] = [
       ...(handle.props.conversations ?? []),
     ]
     // Soft-nav reuses this clientEntry — sync only when SSR props change, not when
     // client upsert/new-chat advances setup-scope ahead of still-stale props.
-    let appliedFromPropsKey = chatShellScopeKey(knowledgeId, activeConversationId)
+    let appliedConversationId = handle.props.activeConversationId
+    let appliedConversations = handle.props.conversations
     // Inline rename (P1): dblclick a row label → edit in place. Local upsert only —
     // dispatchConversationUpsert would wrongly activate the renamed row.
     let editingId: string | null = null
@@ -180,7 +179,6 @@ export const ChatSidebar = clientEntry(
       conversations = upsertConversationList(
         conversations,
         { ...row, title, title_source: 'manual' },
-        false,
       )
       editingId = null
       handle.update()
@@ -193,7 +191,7 @@ export const ChatSidebar = clientEntry(
         if (response.ok) return
         throw new Error(`rename failed: ${response.status}`)
       }).catch(() => {
-        conversations = upsertConversationList(conversations, previous, false)
+        conversations = upsertConversationList(conversations, previous)
         handle.update()
       })
     }
@@ -209,23 +207,15 @@ export const ChatSidebar = clientEntry(
       })
       let onNewChat = () => {
         activeConversationId = null
-        // Acknowledge current props; soft-nav to `/` then applies empty SSR scope.
-        appliedFromPropsKey = chatShellScopeKey(
-          handle.props.activeKnowledgeId,
-          handle.props.activeConversationId,
-        )
         handle.update()
       }
       let onConversationUpsert = (event: Event) => {
         let detail = (event as CustomEvent<ConversationUpsertDetail>).detail
-        if (!detail?.knowledgeId || !detail.conversation?.id) return
-        let replaceScope = knowledgeId !== detail.knowledgeId
-        knowledgeId = detail.knowledgeId
+        if (!detail?.conversation?.id) return
         activeConversationId = detail.conversation.id
         conversations = upsertConversationList(
           conversations,
           detail.conversation,
-          replaceScope,
         )
         handle.update()
       }
@@ -297,19 +287,14 @@ export const ChatSidebar = clientEntry(
     }
 
     return () => {
-      let propScopeKey = chatShellScopeKey(
-        handle.props.activeKnowledgeId,
-        handle.props.activeConversationId,
-      )
-      if (propScopeKey !== appliedFromPropsKey) {
-        activeConversationId = handle.props.activeConversationId ?? null
-        // Soft-nav to `/` clears SSR knowledge; keep client KB + recent rows so the
-        // list stays clickable after New chat (same UX as pre-navigate pushState).
-        if (handle.props.activeKnowledgeId) {
-          knowledgeId = handle.props.activeKnowledgeId
-          conversations = [...(handle.props.conversations ?? [])]
-        }
-        appliedFromPropsKey = propScopeKey
+      let props = handle.props
+      if (props.activeConversationId !== appliedConversationId) {
+        appliedConversationId = props.activeConversationId
+        activeConversationId = appliedConversationId ?? null
+      }
+      if (props.conversations !== appliedConversations) {
+        appliedConversations = props.conversations
+        conversations = [...(appliedConversations ?? [])]
       }
 
       let authenticated = handle.props.authenticated ?? false
@@ -416,8 +401,9 @@ export const ChatSidebar = clientEntry(
                   tabIndex={isOpen ? 0 : -1}
                   data-collapsed={isOpen ? 'false' : 'true'}
                   mix={[iconButtonStyle, sidebarHomeLinkStyle]}
+                  className="w-auto! min-w-0 px-2!"
                 >
-                  <BrandLogo src={SHELL_BRAND.remixLogo} size={24} alt="Remix" />
+                  <TenshoSvg className="h-2.5 w-24 shrink-0" />
                 </a>
                 <div
                   data-collapsed={isOpen ? 'false' : 'true'}
@@ -440,7 +426,7 @@ export const ChatSidebar = clientEntry(
                 ))}
               </nav>
 
-              {authenticated && knowledgeId && conversations.length > 0 ? (
+              {authenticated && conversations.length > 0 ? (
                 <nav
                   data-sidebar-nav=""
                   mix={sidebarConversationsStyle}

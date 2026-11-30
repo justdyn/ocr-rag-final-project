@@ -1,12 +1,15 @@
-import { css } from 'remix/ui'
+import { css } from 'remix/component'
 
 /** SPJ Review panel styles (grayscale shell language, §3.5). */
 
 export const spjReviewRootStyle = css({
+  padding: 'clamp(12px, 2.5vw, 28px)',
+  background: 'var(--home-bg)',
   display: 'flex',
   flexDirection: 'column',
-  gap: '20px',
+  gap: '28px',
   width: '100%',
+  boxSizing: 'border-box',
   color: 'var(--home-fg)',
   fontFamily: 'Inter, "Segoe UI", system-ui, sans-serif',
 })
@@ -33,6 +36,7 @@ export const spjReviewTitleStyle = css({
 export const spjReviewActionsStyle = css({
   display: 'inline-flex',
   alignItems: 'center',
+  flexWrap: 'wrap',
   gap: '8px',
 })
 
@@ -86,12 +90,13 @@ export const spjReviewTableStyle = css({
   width: '100%',
   border: '1px solid var(--home-border)',
   borderRadius: '10px',
-  overflow: 'hidden',
+  overflowX: 'auto',
   background: '#fff',
 })
 
 export const spjReviewHeaderRowStyle = css({
   display: 'grid',
+  minWidth: '540px',
   gridTemplateColumns: 'minmax(0, 1fr) 80px 120px 120px',
   gap: '12px',
   alignItems: 'center',
@@ -105,6 +110,7 @@ export const spjReviewHeaderRowStyle = css({
 
 export const spjReviewRowStyle = css({
   display: 'grid',
+  minWidth: '540px',
   gridTemplateColumns: 'minmax(0, 1fr) 80px 120px 120px',
   gap: '12px',
   alignItems: 'center',
@@ -118,7 +124,9 @@ export const spjReviewRowStyle = css({
 
 export const spjReviewCellDescStyle = css({
   display: 'flex',
-  alignItems: 'center',
+  alignItems: 'flex-start',
+  flexDirection: 'column',
+  gap: '4px',
   minWidth: 0,
 })
 
@@ -127,9 +135,7 @@ export const spjReviewDescStyle = css({
   fontSize: '14px',
   lineHeight: '20px',
   color: 'var(--home-fg)',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
+  overflowWrap: 'anywhere',
 })
 
 export const spjReviewCellNumberStyle = css({
@@ -177,4 +183,15 @@ export const spjReviewNoticeStyle = css({
   fontSize: '14px',
   lineHeight: '20px',
   color: 'var(--home-fg)',
+})
+
+
+export const spjReviewWorkspaceStyle = css({
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1.7fr) minmax(0, 1fr)',
+  gap: '24px',
+  alignItems: 'start',
+  '& > div, & > aside': { display: 'grid', gap: '24px', minWidth: 0 },
+  '& > aside': { background: 'var(--home-surface)', padding: '16px', borderRadius: '16px' },
+  '@media (max-width: 850px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
 })

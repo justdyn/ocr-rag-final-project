@@ -17,7 +17,7 @@ async function sessionCookieHeader(token: string): Promise<string> {
   session.set(ACCESS_TOKEN_KEY, token)
   let raw = await sessionStorage.save(session)
   assert.ok(raw)
-  let setCookie = await sessionCookie.serialize(raw)
+  let setCookie = await sessionCookie.serialize(JSON.stringify({ value: raw, expires: Date.now() + 60_000 }))
   return setCookie.split(';')[0]!
 }
 
@@ -47,7 +47,7 @@ before(() => {
       })
     }
 
-    if (url.includes('/api/knowledge/') && url.includes('/conversations')) {
+    if (url.endsWith('/api/conversations') && method === 'GET') {
       return Response.json([])
     }
 
@@ -91,7 +91,7 @@ describe('profile BFF', () => {
     assert.match(html, /Dev/)
     assert.match(html, /dev@example\.com/)
     // View: Edit in header trailing → /profile/edit; no forms
-    assert.match(html, /href="[^"]*\/profile\/edit[^"]*"[^>]*>[\s\S]*?Edit/)
+    assert.match(html, /<a\b[^>]*href="\/profile\/edit"/)
     assert.doesNotMatch(html, /Display name/)
     assert.doesNotMatch(html, /Current password/)
     assert.doesNotMatch(html, /New password/)
@@ -114,7 +114,7 @@ describe('profile BFF', () => {
     assert.doesNotMatch(html, /Current password/)
     assert.doesNotMatch(html, /New password/)
     assert.match(html, /Cancel/)
-    assert.doesNotMatch(html, /href="[^"]*\/profile\/edit[^"]*"[^>]*>[\s\S]*?Edit/)
+    assert.doesNotMatch(html, /<a\b[^>]*href="\/profile\/edit"/)
     assert.match(html, /aria-label="Page title"[^>]*>[\s\S]*?Profile/)
   })
 

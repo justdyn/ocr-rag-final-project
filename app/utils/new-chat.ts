@@ -5,7 +5,6 @@ export const NEW_CHAT_EVENT = 'tensho:new-chat'
 export const CONVERSATION_UPSERT_EVENT = 'tensho:conversation-upsert'
 
 export type ConversationUpsertDetail = {
-  knowledgeId: string
   conversation: {
     id: string
     title: string | null
@@ -21,13 +20,11 @@ export function conversationTitleFromQuery(query: string): string {
   return `${cleaned.slice(0, 77)}...`
 }
 
-/** Prepend or replace a conversation row; newest-first when knowledge scope changes. */
+/** Prepend a conversation and remove any older row with the same ID. */
 export function upsertConversationList<T extends { id: string }>(
   current: T[],
   next: T,
-  replaceScope: boolean,
 ): T[] {
-  if (replaceScope) return [next]
   let without = current.filter((row) => row.id !== next.id)
   return [next, ...without]
 }

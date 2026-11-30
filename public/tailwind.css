@@ -328,6 +328,9 @@
     width: calc(var(--spacing) * 32);
     height: calc(var(--spacing) * 32);
   }
+  .h-2\.5 {
+    height: calc(var(--spacing) * 2.5);
+  }
   .h-7 {
     height: calc(var(--spacing) * 7);
   }
@@ -340,8 +343,14 @@
   .min-h-screen {
     min-height: 100vh;
   }
+  .w-24 {
+    width: calc(var(--spacing) * 24);
+  }
   .w-auto {
     width: auto;
+  }
+  .w-auto\! {
+    width: auto !important;
   }
   .w-full {
     width: 100%;
@@ -352,11 +361,17 @@
   .max-w-prose {
     max-width: 65ch;
   }
+  .min-w-0 {
+    min-width: calc(var(--spacing) * 0);
+  }
   .flex-shrink {
     flex-shrink: 1;
   }
   .shrink {
     flex-shrink: 1;
+  }
+  .shrink-0 {
+    flex-shrink: 0;
   }
   .grow {
     flex-grow: 1;
@@ -468,6 +483,9 @@
   }
   .px-1\.5 {
     padding-inline: calc(var(--spacing) * 1.5);
+  }
+  .px-2\! {
+    padding-inline: calc(var(--spacing) * 2) !important;
   }
   .px-4 {
     padding-inline: calc(var(--spacing) * 4);
@@ -833,6 +851,9 @@
   }
 }
 @layer base, rmx-reset, rmx;
+html:has([data-attachment-preview]:popover-open) {
+  overflow: hidden;
+}
 @keyframes attach-ring-spin {
   from {
     transform: rotate(-90deg);
