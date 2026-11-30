@@ -71,6 +71,7 @@ describe('chat-shell-composer component', () => {
     return {
       authenticated: true,
       knowledgeId: 'kb-1',
+      conversationId: 'chat-1',
       knowledgeName: 'Test KB',
       streaming: false,
       resetGeneration: 0,
@@ -128,7 +129,7 @@ describe('chat-shell-composer component', () => {
 
   it('POST create draft on click, fetch called with correct args on 200', async () => {
     fetchCalls = []
-    const expectedUrl = routes.spj.create.href({ knowledgeId: 'kb-1' })
+    const expectedUrl = routes.spj.open.href({ conversationId: 'chat-1' })
 
     mockFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       fetchCalls.push({ url: String(input), init })
@@ -168,7 +169,7 @@ describe('chat-shell-composer component', () => {
 
   it('shows error notice and does not call fetch again on 422', async () => {
     fetchCalls = []
-    const expectedUrl = routes.spj.create.href({ knowledgeId: 'kb-1' })
+    const expectedUrl = routes.spj.open.href({ conversationId: 'chat-1' })
 
     mockFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       fetchCalls.push({ url: String(input), init })

@@ -1,5 +1,6 @@
 import type { Handle, RemixNode } from 'remix/component'
 import { css } from 'remix/component'
+import { ImportMap } from 'remix/component/server'
 
 import { LenisRoot } from './lenis-root.tsx'
 import { routes } from '../routes.ts'
@@ -24,6 +25,7 @@ export function Document(handle: Handle<DocumentProps>) {
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
           <link rel="stylesheet" href="/tailwind.css" />
           <title>{title}</title>
+          <ImportMap value={{}} />
           {head}
         </head>
         <body mix={css({ margin: 0 })}>

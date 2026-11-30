@@ -5,7 +5,7 @@ import {
   getConversation,
   getConversationMessages,
   getLastConversationScope,
-  listKnowledgeConversations,
+  listUserConversations,
 } from './chat.ts'
 import { fetchCurrentUser } from './auth.ts'
 import { getKnowledge } from './knowledge.ts'
@@ -43,10 +43,8 @@ export type ChatShellServerContext = {
  * sidebar conversations, and optional chat thread.
  *
  * Composer scope (`chatKnowledgeId`) comes from the opened conversation's
- * `knowledge_id` (or an explicit preferred knowledge id). Without a conversation,
- * the sidebar alone hydrates from the user's last active knowledge so the
- * recent-chats list survives a full remount. Never the "first knowledge base"
- * from the KB listing.
+ * `knowledge_id` (or an explicit preferred knowledge id). Sidebar history
+ * includes all conversations owned by the signed-in user.
  */
 export async function loadChatShellServerContext(
   accessToken: string,
@@ -99,8 +97,7 @@ export async function loadChatShellServerContext(
   let activeKnowledgeId = chatKnowledgeId
   let activeKnowledgeName = chatKnowledgeName
 
-  // Sidebar-only hydrate: without an opened conversation / preferred KB, scope
-  // the recent-chats list to the user's last active knowledge. Composer stays null.
+  // Preserve last-active knowledge metadata for shell callers.
   if (!opts.preferredConversationId && !opts.preferredKnowledgeId) {
     let last = await getLastConversationScope(accessToken).catch(() => null)
     if (last) {
@@ -109,25 +106,20 @@ export async function loadChatShellServerContext(
     }
   }
 
-  let conversations: ConversationSummary[] = []
   let userName = ''
   let userEmail = ''
   let userRole = ''
   let userProfileImageUrl: string | null = null
 
-  let me = await fetchCurrentUser(accessToken)
+  let [me, conversations] = await Promise.all([
+    fetchCurrentUser(accessToken),
+    listUserConversations(accessToken).catch(() => []),
+  ])
   if (me.ok) {
     userName = me.data.name
     userEmail = me.data.email
     userRole = me.data.role
     userProfileImageUrl = me.data.profile_image_url
-  }
-
-  if (activeKnowledgeId) {
-    conversations = await listKnowledgeConversations(
-      accessToken,
-      activeKnowledgeId,
-    ).catch(() => [])
   }
 
   return {

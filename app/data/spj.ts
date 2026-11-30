@@ -8,9 +8,12 @@ import { throwIfNotOk } from './files.ts'
 export type SpjDraftRecord = {
   id: string
   knowledge_id: string
+  conversation_id?: string | null
   fields: unknown
   document_total_computed: number
   confirmed: boolean
+  revision?: string
+  spby_summaries?: { total: number; terbilang: string }[]
 }
 
 export async function createSpjDraft(
@@ -19,6 +22,15 @@ export async function createSpjDraft(
 ): Promise<SpjDraftRecord> {
   let response = await backendFetch(
     `/api/knowledge/${encodeURIComponent(knowledgeId)}/spj/draft`,
+    { method: 'POST', accessToken },
+  )
+  await throwIfNotOk(response)
+  return (await response.json()) as SpjDraftRecord
+}
+
+export async function openSpjDraft(accessToken: string, conversationId: string): Promise<SpjDraftRecord> {
+  let response = await backendFetch(
+    `/api/conversations/${encodeURIComponent(conversationId)}/spj/draft`,
     { method: 'POST', accessToken },
   )
   await throwIfNotOk(response)
@@ -40,10 +52,12 @@ export async function getSpjDraft(
 export async function confirmSpjDraft(
   accessToken: string,
   draftId: string,
+  revision: string | null = null,
 ): Promise<SpjDraftRecord> {
   let response = await backendFetch(
     `/api/spj/drafts/${encodeURIComponent(draftId)}/confirm`,
-    { method: 'POST', accessToken },
+    { method: 'POST',
+    headers: revision ? { 'X-SPJ-Revision': revision } : undefined, accessToken },
   )
   await throwIfNotOk(response)
   return (await response.json()) as SpjDraftRecord
@@ -56,21 +70,30 @@ export async function confirmSpjDraft(
 export async function exportSpjDraft(
   accessToken: string,
   draftId: string,
+  query = '',
 ): Promise<Response> {
-  return backendFetch(`/api/spj/drafts/${encodeURIComponent(draftId)}/export`, {
+  return backendFetch(`/api/spj/drafts/${encodeURIComponent(draftId)}/export${query}`, {
     method: 'GET',
     accessToken,
   })
 }
 
+export async function suggestSpjRevision(accessToken: string, draftId: string, body: unknown) {
+  let response = await backendFetch(`/api/spj/drafts/${encodeURIComponent(draftId)}/suggest`, {
+    method: 'POST', accessToken, body,
+  })
+  await throwIfNotOk(response)
+  return response.json()
+}
+
 export async function patchSpjDraft(
   accessToken: string,
   draftId: string,
-  lines: unknown[],
+  body: unknown,
 ): Promise<SpjDraftRecord> {
   let response = await backendFetch(
     `/api/spj/drafts/${encodeURIComponent(draftId)}`,
-    { method: 'PATCH', accessToken, body: JSON.stringify({ lines }) },
+    { method: 'PATCH', accessToken, body },
   )
   await throwIfNotOk(response)
   return (await response.json()) as SpjDraftRecord

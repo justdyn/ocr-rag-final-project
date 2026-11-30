@@ -43,6 +43,8 @@ globals.CSSStyleSheet = FakeCSSStyleSheet
 ;(dom.document as unknown as { adoptedStyleSheets: unknown[] }).adoptedStyleSheets = []
 
 let { render } = await import('remix/component/test')
+let { ChatSidebar } = await import('./chat-sidebar.tsx')
+let { CONVERSATION_UPSERT_EVENT, NEW_CHAT_EVENT } = await import('../utils/new-chat.ts')
 let {
   sidebarHeaderActionsStyle,
   sidebarHomeLinkStyle,
@@ -73,6 +75,35 @@ function headerActionOrder(isOpen: boolean) {
 }
 
 describe('sidebar header actions collapsed Search', () => {
+  it('keeps older chats in recent history and Search after a new chat streams', async (t) => {
+    window.matchMedia = (media) => Object.assign(new EventTarget(), {
+      media,
+      matches: false,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+    })
+    let oldChat = { id: 'old', title: 'Older chat', created_at: 1, updated_at: 1 }
+    let newChat = { id: 'new', title: 'New conversation', created_at: 2, updated_at: 2 }
+    let view = render(
+      <ChatSidebar authenticated activeKnowledgeId="old-kb" activeConversationId="old" conversations={[oldChat]} />,
+    )
+    t.after(view.cleanup)
+
+    await view.act(() => {
+      window.dispatchEvent(new dom.Event(NEW_CHAT_EVENT))
+      window.dispatchEvent(new dom.CustomEvent(CONVERSATION_UPSERT_EVENT, {
+        detail: { conversation: newChat },
+      }))
+    })
+    let recent = view.$('nav[aria-label="Recent chats"]')
+    assert.match(recent?.textContent ?? '', /New conversation.*Older chat/)
+
+    await view.act(() => view.$('button[aria-label="Search conversations"]')?.click())
+    let search = view.$('[role="dialog"]')
+    assert.match(search?.textContent ?? '', /New conversation.*Older chat/)
+  })
+
   it('actions cluster stacks column when collapsed; Home alone is display none', () => {
     function Probe(_handle: { props: Record<string, never> }) {
       return () => (

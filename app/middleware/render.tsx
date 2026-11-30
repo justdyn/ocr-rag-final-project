@@ -21,8 +21,11 @@ export function render() {
               )
             }
 
+            const { href, importMap, preloads } = await assetServer.getScriptEntry(entryId)
             return {
-              href: await assetServer.getHref(entryId),
+              href,
+              importMap,
+              preloads,
               exportName: entryId.split('#')[1] || component.name || titleCaseFileName(entryId),
             }
           },

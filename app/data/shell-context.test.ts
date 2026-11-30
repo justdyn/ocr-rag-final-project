@@ -1,9 +1,7 @@
 /**
  * Shell scope contract:
  * - Composer scope (`chatKnowledgeId`) from opened conversation's knowledge_id.
- * - Sidebar scope (`activeKnowledgeId`) hydrates from the user's last active
- *   knowledge when no conversation/preferred KB is set, so the recent-chats
- *   list survives a full remount (re-login / restart).
+ * - Sidebar history includes owned conversations across knowledge bases.
  * - Never picks "first knowledge base" from the KB listing.
  */
 import assert from 'node:assert/strict'
@@ -28,6 +26,13 @@ const LEGACY_CONVERSATION = {
   knowledge_id: LEGACY_KB.id,
   created_at: 2,
   updated_at: 2,
+}
+const NEW_CONVERSATION = {
+  id: 'conv-new',
+  title: 'New thread',
+  knowledge_id: 'kb-new',
+  created_at: 3,
+  updated_at: 3,
 }
 
 /** What `GET /api/conversations/last` returns for the current test. */
@@ -72,6 +77,10 @@ before(() => {
       })
     }
 
+    if (url.endsWith('/api/conversations') && method === 'GET') {
+      return Response.json(lastScope === 'none' ? [] : [NEW_CONVERSATION, LEGACY_CONVERSATION])
+    }
+
     if (
       url.endsWith(`/api/conversations/${LEGACY_CONVERSATION.id}`) &&
       method === 'GET' &&
@@ -88,20 +97,6 @@ before(() => {
     if (kbMatch && method === 'GET' && !url.includes('/conversations')) {
       if (kbMatch[1] === LEGACY_KB.id) return Response.json(LEGACY_KB)
       return Response.json({ detail: 'Knowledge base not found' }, { status: 404 })
-    }
-
-    if (
-      url.endsWith(`/api/knowledge/${LEGACY_KB.id}/conversations`) &&
-      method === 'GET'
-    ) {
-      return Response.json([
-        {
-          id: LEGACY_CONVERSATION.id,
-          title: LEGACY_CONVERSATION.title,
-          created_at: LEGACY_CONVERSATION.created_at,
-          updated_at: LEGACY_CONVERSATION.updated_at,
-        },
-      ])
     }
 
     if (
@@ -129,14 +124,14 @@ after(() => {
 })
 
 describe('loadChatShellServerContext', () => {
-  it('hydrates the sidebar from the last active knowledge when no conversation is open', async () => {
+  it('hydrates history across knowledge bases when no conversation is open', async () => {
     lastScope = 'kb'
     requested = []
     let shell = await loadChatShellServerContext(TOKEN, { hydrateChat: true })
 
     assert.equal(shell.activeKnowledgeId, LEGACY_KB.id)
     assert.equal(shell.activeKnowledgeName, LEGACY_KB.name)
-    assert.equal(shell.conversations[0]?.id, LEGACY_CONVERSATION.id)
+    assert.deepEqual(shell.conversations, [NEW_CONVERSATION, LEGACY_CONVERSATION])
 
     assert.equal(shell.chatKnowledgeId, null)
     assert.equal(shell.chatKnowledgeName, null)
@@ -176,7 +171,7 @@ describe('loadChatShellServerContext', () => {
     assert.equal(
       requested.some((row) => row.includes('/api/knowledge/')),
       false,
-      'must not load conversations for an unselected KB',
+      'history needs no knowledge lookup',
     )
   })
 
@@ -192,6 +187,7 @@ describe('loadChatShellServerContext', () => {
     assert.equal(shell.chatKnowledgeName, LEGACY_KB.name)
     assert.equal(shell.activeKnowledgeId, LEGACY_KB.id)
     assert.equal(shell.activeConversationId, LEGACY_CONVERSATION.id)
+    assert.deepEqual(shell.conversations, [NEW_CONVERSATION, LEGACY_CONVERSATION])
     assert.equal(shell.initialMessages.length, 1)
     assert.equal(shell.conversationNotFound, false)
     assert.equal(shell.userRole, 'user')
@@ -234,7 +230,7 @@ describe('loadChatShellServerContext', () => {
 
     assert.equal(shell.activeKnowledgeId, null)
     assert.equal(shell.chatKnowledgeId, null)
-    assert.deepEqual(shell.conversations, [])
+    assert.deepEqual(shell.conversations, [NEW_CONVERSATION, LEGACY_CONVERSATION])
     assert.equal(shell.conversationNotFound, false)
     assert.equal(shell.userRole, 'user')
     assert.equal(

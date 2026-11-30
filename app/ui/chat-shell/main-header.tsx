@@ -2,7 +2,8 @@
  * Shell top bar — guest login/signup, or model/title control.
  * Mobile: sidebar-open toggle + title share one flex row (no FAB collision).
  */
-import { on, type Handle, type RemixNode } from 'remix/component'
+import { animate } from 'framer-motion/dom'
+import { navigate, on, type Handle, type RemixNode } from 'remix/component'
 
 import { routes } from '../../routes.ts'
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
@@ -10,6 +11,7 @@ import {
   SHELL_LUCIDE_ICON,
   type ShellLucideIconKey,
 } from '../../utils/chat-shell-icons.ts'
+import { prefersReducedMotion } from '../../utils/motion.ts'
 import { dispatchSidebarOpen } from '../../utils/chat-shell-sidebar.ts'
 import {
   headerActionsStyle,
@@ -39,6 +41,7 @@ export type ShellMainHeaderProps = {
 }
 
 export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
+  let closing = false
   return () => {
     let {
       authenticated = false,
@@ -107,11 +110,28 @@ export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
           </div>
         ) : showTrailing ? (
           <div mix={headerActionsStyle}>
-            <a href={trailingHref} mix={headerTrailingPillStyle}>
+            <a href={trailingHref} aria-label={trailingLabel} mix={[
+              headerTrailingPillStyle,
+              trailingIconKey === 'close' && on('click', async (event) => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                event.preventDefault()
+                if (closing) return
+                closing = true
+                const panel = event.currentTarget.closest('header')?.parentElement?.querySelector<HTMLElement>('[data-spj-review-panel]')
+                try {
+                  if (panel && !prefersReducedMotion()) {
+                    await animate(panel, { y: 36, opacity: 0 }, { duration: 0.18, ease: 'easeIn' })
+                  }
+                } finally {
+                  if (!handle.signal.aborted) navigate(trailingHref)
+                  closing = false
+                }
+              }),
+            ]}>
               {trailingIcon ? (
                 <LucideIcon icon={trailingIcon} size={14} strokeWidth={2} />
               ) : null}
-              {trailingLabel}
+              {trailingIconKey === 'close' ? null : trailingLabel}
             </a>
           </div>
         ) : null}

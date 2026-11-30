@@ -377,7 +377,7 @@ export const ChatShellMainPanel = clientEntry(
       }
 
       function maybeUpsertConversation() {
-        if (!knowledgeId || !state.conversationId) {
+        if (!state.conversationId) {
           return
         }
         let isNewThread =
@@ -396,7 +396,6 @@ export const ChatShellMainPanel = clientEntry(
         lastUpsertedTitle = title
         let now = Math.floor(Date.now() / 1000)
         dispatchConversationUpsert({
-          knowledgeId,
           conversation: {
             id: state.conversationId,
             title,
@@ -478,6 +477,7 @@ export const ChatShellMainPanel = clientEntry(
           authenticated={authenticated}
           knowledgeId={knowledgeId}
           knowledgeName={knowledgeName}
+          conversationId={conversationId}
           streaming={streaming}
           resetGeneration={composerReset}
           onSend={(query, sent) => {

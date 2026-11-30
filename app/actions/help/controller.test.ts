@@ -47,7 +47,7 @@ before(() => {
       })
     }
 
-    if (url.includes('/api/knowledge/') && url.includes('/conversations')) {
+    if (url.endsWith('/api/conversations') && method === 'GET') {
       return Response.json([])
     }
 

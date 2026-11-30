@@ -18,11 +18,20 @@ from app.schemas.chat import (
 from app.services.conversations import (
     get_conversation_for_user,
     get_last_conversation_scope,
+    list_conversations_for_user,
     list_messages_for_conversation,
     update_conversation,
 )
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
+
+
+@router.get("", response_model=list[ConversationSummary])
+async def list_conversations(
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> list[ConversationSummary]:
+    return await list_conversations_for_user(db, user_id=current_user.id)
 
 
 @router.get("/last", response_model=LastConversationScope | None)

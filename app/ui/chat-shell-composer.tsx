@@ -58,6 +58,7 @@ import {
 export type ChatShellComposerProps = {
   authenticated: boolean
   knowledgeId: string | null
+  conversationId?: string | null
   knowledgeName: string | null
   streaming: boolean
   resetGeneration: number
@@ -262,8 +263,8 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
       window.location.href = routes.login.index.href()
       return
     }
-    let knowledgeId = sessionKnowledgeId ?? handle.props.knowledgeId
-    if (!knowledgeId) return
+    let { conversationId } = handle.props
+    if (!conversationId) return
     if (spjDraftLoading) return
 
     spjDraftLoading = true
@@ -271,7 +272,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
     handle.update()
 
     try {
-      let res = await fetch(routes.spj.create.href({ knowledgeId }), {
+      let res = await fetch(routes.spj.open.href({ conversationId }), {
         method: 'POST',
         credentials: 'same-origin',
       })
@@ -286,7 +287,11 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
         return
       }
       let data = (await res.json()) as { id: string }
-      navigate(routes.spj.review.href({ draftId: data.id }))
+      spjDraftLoading = false
+      handle.update()
+      if (handle.props.conversationId === conversationId) {
+        navigate(routes.spj.review.href({ draftId: data.id }))
+      }
     } catch {
       spjDraftNotice = { tone: 'error', text: 'Could not create SPJ draft.' }
       spjDraftLoading = false
@@ -497,7 +502,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
               />
             </label>
             <div mix={composerActionsStyle}>
-              {handle.props.authenticated && (sessionKnowledgeId ?? handle.props.knowledgeId) ? (
+              {handle.props.authenticated && handle.props.conversationId && (sessionKnowledgeId ?? handle.props.knowledgeId) ? (
                 <button
                   type="button"
                   disabled={spjDraftLoading}

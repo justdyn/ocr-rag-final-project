@@ -78,6 +78,17 @@ before(() => {
       return Response.json(draftBody(draft))
     }
 
+    if (getMatch && method === 'PATCH') {
+      let draft = drafts.get(getMatch[1]!)
+      if (!draft) return Response.json({ detail: 'Draft not found' }, { status: 404 })
+      let body = JSON.parse(String(init?.body))
+      if (typeof body !== 'object' || !Array.isArray(body.lines)) {
+        return Response.json({ detail: 'Invalid JSON draft' }, { status: 422 })
+      }
+      draft.fields = body
+      return Response.json(draftBody(draft))
+    }
+
     let confirmMatch = url.match(/\/api\/spj\/drafts\/([^/]+)\/confirm$/)
     if (confirmMatch && method === 'POST') {
       let draft = drafts.get(confirmMatch[1]!)
@@ -148,6 +159,21 @@ describe('spj BFF proxy', () => {
     assert.equal(confirmed.confirmed, true)
   })
 
+  it('forwards draft edits to FastAPI as a JSON object', async () => {
+    let cookie = await sessionCookieHeader(MOCK_TOKEN)
+    let headers = { Cookie: cookie, 'Content-Type': 'application/json' }
+    let created = await router.fetch(
+      new Request('http://localhost/spj/knowledge/k1/draft', { method: 'POST', headers }),
+    )
+    let { id } = await created.json() as { id: string }
+    let changes = { lines: [{ qty: 2, unit_price: 1000 }], details: { purpose: 'Kegiatan' } }
+    let saved = await router.fetch(new Request(`http://localhost/spj/drafts/${id}`, {
+      method: 'PATCH', headers, body: JSON.stringify(changes),
+    }))
+    assert.equal(saved.status, 200)
+    assert.deepEqual(((await saved.json()) as DraftRow).fields, changes)
+  })
+
   it('export is 409-gated until confirm, then passes HTML attachment through', async () => {
     let cookie = await sessionCookieHeader(MOCK_TOKEN)
     let headers = { Cookie: cookie, Accept: 'application/json' }
@@ -205,6 +231,7 @@ describe('spj BFF proxy', () => {
     assert.ok(res.headers.get('Content-Type')?.includes('text/html'))
     let html = await res.text()
     assert.ok(html.includes('data-spj-review-panel'))
+    assert.match(html, /<header[^>]*>[\s\S]*?aria-label="Page title"[\s\S]*?aria-label="Close SPJ review"[\s\S]*?<\/header>/)
   })
 
   it('review draft 404 returns 404', async () => {

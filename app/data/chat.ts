@@ -120,6 +120,15 @@ export async function listKnowledgeConversations(
   return (await response.json()) as ConversationSummary[]
 }
 
+/** Newest-first history for the signed-in user. */
+export async function listUserConversations(
+  accessToken: string,
+): Promise<ConversationSummary[]> {
+  let response = await backendFetch('/api/conversations', { accessToken })
+  if (!response.ok) return []
+  return (await response.json()) as ConversationSummary[]
+}
+
 /** Owned conversation metadata; null if missing/not owned. */
 export async function getConversation(
   accessToken: string,

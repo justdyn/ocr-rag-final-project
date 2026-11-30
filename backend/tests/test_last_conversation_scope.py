@@ -10,13 +10,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import httpx
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.models  # noqa: F401 — registers all tables on Base.metadata
-from app.core.database import Base
+from app.core.database import Base, get_db
+from app.dependencies.auth import get_current_user
 from app.models.conversation import Conversation
 from app.models.knowledge import Knowledge
+from app.models.user import User
 from app.services.conversations import get_last_conversation_scope
+from app.tensho import create_app
 
 
 async def main() -> None:
@@ -36,6 +40,10 @@ async def main() -> None:
                     id="kb-u2", user_id="u2", name="Beta",
                     created_at=1, updated_at=1,
                 ),
+                Knowledge(
+                    id="kb-u1-new", user_id="u1", name="Gamma",
+                    created_at=1, updated_at=1,
+                ),
                 Conversation(
                     id="c-old", user_id="u1", knowledge_id="kb-u1",
                     title="old", created_at=100, updated_at=100,
@@ -45,7 +53,7 @@ async def main() -> None:
                     title="ad-hoc", created_at=300, updated_at=300,
                 ),
                 Conversation(
-                    id="c-new", user_id="u1", knowledge_id="kb-u1",
+                    id="c-new", user_id="u1", knowledge_id="kb-u1-new",
                     title="new", created_at=200, updated_at=200,
                 ),
                 # Newest for u1 overall, but its KB belongs to u2 → excluded.
@@ -68,7 +76,7 @@ async def main() -> None:
 
         scope = await get_last_conversation_scope(db, user_id="u1")
         assert scope is not None, "u1 has scoped conversations"
-        assert (scope.knowledge_id, scope.knowledge_name) == ("kb-u1", "Alpha"), (
+        assert (scope.knowledge_id, scope.knowledge_name) == ("kb-u1-new", "Gamma"), (
             "NULL knowledge_id rows and foreign KBs are skipped, most recent wins"
         )
 
@@ -77,6 +85,26 @@ async def main() -> None:
 
         scope_none = await get_last_conversation_scope(db, user_id="u3")
         assert scope_none is None, "only unscoped conversations → no hydrate scope"
+
+    app = create_app()
+
+    async def override_db():
+        async with Session() as session:
+            yield session
+
+    async def override_user():
+        return User(id="u1")
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_user] = override_user
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/api/conversations")
+        assert response.status_code == 200, response.text
+        assert [row["id"] for row in response.json()] == [
+            "c-foreign", "c-unscoped", "c-new", "c-old",
+        ]
 
     await engine.dispose()
     print("get_last_conversation_scope: all assertions passed")

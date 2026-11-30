@@ -20,6 +20,7 @@ export type BackendFetchOptions = {
   /** Override Accept (default application/json). Use text/event-stream for SSE proxies. */
   accept?: string
   signal?: AbortSignal
+  headers?: HeadersInit
 }
 
 export async function backendFetch(
@@ -27,9 +28,8 @@ export async function backendFetch(
   options: BackendFetchOptions = {},
 ): Promise<Response> {
   let url = `${getBackendApiUrl()}${path.startsWith('/') ? path : `/${path}`}`
-  let headers = new Headers({
-    Accept: options.accept ?? 'application/json',
-  })
+  let headers = new Headers(options.headers)
+  headers.set('Accept', options.accept ?? 'application/json')
   let body: BodyInit | undefined
 
   if (options.body instanceof FormData) {

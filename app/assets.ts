@@ -37,6 +37,16 @@ export const assetServer = createAssetServer({
     app: 'app',
     node_modules: 'node_modules',
   },
+  allowPackages: [
+    'remix',
+    '@remix-run/ui',
+    'framer-motion',
+    'lenis',
+    'lucide',
+    'mdast-util-from-markdown',
+    'mdast-util-gfm',
+    'micromark-extension-gfm',
+  ],
   allowFiles: [
     'app/assets/**',
     'app/actions/**',

@@ -1,7 +1,7 @@
 /** Grayscale shell copy — preserved verbatim per styleguide §3.5 (not Tensho tokens). */
 export const SHELL_COPY = {
-  title: 'Remix',
-  modelName: 'Remix',
+  title: 'Tensho',
+  modelName: 'Tensho',
   modelSearchPlaceholder: 'Search models',
   heroHeading: "What's on the agenda today?",
   composerPlaceholder: 'Ask anything',
@@ -12,7 +12,7 @@ export const SHELL_COPY = {
   login: 'Log in',
   signUp: 'Sign up for free',
   legal:
-    'Remix is a tool for AI. By using it, you agree to our Terms & Privacy Policy. Tools may be reviewed and used to improve our AI models.',
+    'Tensho is a tool for AI. By using it, you agree to our Terms & Privacy Policy. Tools may be reviewed and used to improve our AI models.',
   scopePromptTitle: 'Attach a file first',
   scopePromptBody:
     'Add one or more documents with the + button. Each chat keeps its own attachments — they are not shared with other chats.',

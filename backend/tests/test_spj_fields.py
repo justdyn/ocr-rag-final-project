@@ -112,17 +112,18 @@ def test_stub_renders_computed_total_and_escapes_ocr_text():
     assert "&lt;script&gt;" in out
 
 
-def test_stub_null_vendor_date_and_stub_letterhead():
+def test_spby_renders_campus_letterhead_and_missing_fields():
     fields = _extract(PARSEABLE)  # Phase A leaves vendor/date null
     out = render_accountability_stub(fields, compute_document_total(fields))
-    assert "CAMPUS LETTERHEAD TBD" in out
+    assert "CAMPUS LETTERHEAD TBD" not in out
+    assert "INSTITUT TEKNOLOGI KALIMANTAN" in out
     assert out.count("(not found)") == 2  # vendor + date placeholders
 
 
 def test_stub_empty_lines_renders_no_rows():
     out = render_accountability_stub(_extract(UNPARSEABLE), 0)
     assert "<tr><td>" not in out
-    assert "Document Total: 0" in out  # document total of an empty doc is 0
+    assert "Rp 0" in out  # document total of an empty doc is 0
 
 
 def test_idr_comma_decimal_amount():

@@ -1,4 +1,4 @@
-"""SPJ accountability draft: one JSON fields snapshot per knowledge base (Phase B2)."""
+"""SPJ accountability draft: review snapshot scoped to a conversation."""
 
 from typing import Any
 
@@ -17,6 +17,9 @@ class SpjDraft(Base):
     )
     knowledge_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("knowledge.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    conversation_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("conversation.id", ondelete="CASCADE"), unique=True
     )
     fields: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

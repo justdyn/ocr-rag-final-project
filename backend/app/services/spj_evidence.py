@@ -1,0 +1,83 @@
+"""Validate the evidence roles and editable fields for an SPJ draft."""
+
+import re
+from typing import Any
+
+from fastapi import HTTPException
+
+from app.services.spj_package import CELLS
+
+
+def evidence_metadata(row) -> dict:
+    text = row.data.get("text") if isinstance(row.data, dict) else None
+    receipt = bool(
+        isinstance(text, str) and re.search(r"\b(?:nota|kuitansi|kwitansi|invoice|struk)\b", text, re.I)
+        and re.search(r"\b(?:total|jumlah|bayar|rp)\b", text, re.I)
+    )
+    return {"id": row.id, "name": row.filename, "receipt_hint": receipt}
+
+
+def apply_package_edits(fields: dict, body: dict) -> None:
+    known = {row["id"]: row["name"] for row in fields.get("evidence", [])}
+    selected = body.get("evidence_ids", fields.get("evidence_ids", list(known)))
+    if not isinstance(selected, list) or any(not isinstance(i, str) or i not in known for i in selected):
+        raise HTTPException(status_code=422, detail="Select evidence from this draft")
+    fields["evidence_ids"] = list(dict.fromkeys(selected))
+    roles = body.get("evidence_roles", fields.get("evidence_roles", {}))
+    if not isinstance(roles, dict) or any(
+        key not in known or value not in ("receipt", "store_photo", "goods_photo")
+        for key, value in roles.items()
+    ):
+        raise HTTPException(status_code=422, detail="Peran bukti tidak valid.")
+    fields["evidence_roles"] = roles
+    fields.update(_clean_details(body.get("details", {})))
+    existing_additional = fields.get("additional_spby", [])
+    additional = body.get("additional_spby", existing_additional)
+    if not isinstance(additional, list) or len(additional) > 49:
+        raise HTTPException(status_code=422, detail="Invalid additional SPBY documents")
+    fields["additional_spby"] = [
+        {**(existing_additional[index] if index < len(existing_additional) else {}), **_clean_details(item)}
+        for index, item in enumerate(additional)
+    ]
+    for line in fields["lines"]:
+        index = line.get("spby_index", 0)
+        if type(index) is not int or not 0 <= index <= len(additional):
+            raise HTTPException(status_code=422, detail="Assign each amount to an existing SPBY")
+        if line.get("file_id") and line["file_id"] not in fields["evidence_ids"]:
+            line["included"] = False
+    groups = body.get("photo_groups", fields.get("photo_groups", []))
+    if not isinstance(groups, list) or len(groups) > 50:
+        raise HTTPException(status_code=422, detail="Invalid photo documentation")
+    normalized = []
+    for group in groups:
+        if not isinstance(group, dict):
+            raise HTTPException(status_code=422, detail="Invalid photo documentation")
+        item = {}
+        for key in ("date", "vendor", "notes", "store_photo", "goods_photo"):
+            value = group.get(key, "")
+            if not isinstance(value, str) or len(value) > 1000 or any(ord(ch) < 32 and ch not in "\t\n\r" for ch in value):
+                raise HTTPException(status_code=422, detail="Invalid photo documentation")
+            if key.endswith("_photo") and value:
+                if value not in fields["evidence_ids"] or roles.get(value) != key:
+                    if "photo_groups" in body:
+                        raise HTTPException(status_code=422, detail="Pilih gambar dengan peran yang sesuai untuk dokumentasi.")
+                    value = ""
+            item[key] = value.strip()
+        normalized.append(item)
+    fields["photo_groups"] = normalized
+
+
+def _clean_details(details: Any) -> dict:
+    if not isinstance(details, dict):
+        raise HTTPException(status_code=422, detail="Invalid SPBY details")
+    cleaned = {}
+    for key in (*CELLS, "program", "activity"):
+        if key not in details:
+            continue
+        value = details[key]
+        if not isinstance(value, str) or len(value) > 1000 or any(ord(ch) < 32 and ch not in "\t\n\r" for ch in value):
+            raise HTTPException(status_code=422, detail=f"Invalid {key}")
+        cleaned[key] = value.strip()
+    return cleaned
+
+
