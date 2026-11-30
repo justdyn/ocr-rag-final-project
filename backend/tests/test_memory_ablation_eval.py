@@ -55,6 +55,8 @@ def _chunk() -> QueryChunkResult:
 
 
 async def main() -> None:
+    os.environ["LLM_API_KEY"] = "test"
+    get_settings.cache_clear()
     engine = create_async_engine("sqlite+aiosqlite://")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

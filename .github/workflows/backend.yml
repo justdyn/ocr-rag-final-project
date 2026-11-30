@@ -34,6 +34,10 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
 
+      - name: Install Tesseract
+        # ponytail: course-agent CLI OCRs corpus PNGs; pytesseract is only the wrapper
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
