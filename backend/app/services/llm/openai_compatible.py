@@ -44,7 +44,7 @@ class OpenAICompatibleProvider:
             "Content-Type": "application/json",
         }
 
-    def _payload(self, messages: list[dict[str, str]], *, stream: bool) -> dict[str, Any]:
+    def _payload(self, messages: list[dict[str, Any]], *, stream: bool) -> dict[str, Any]:
         return {
             "model": self.model,
             "messages": messages,
@@ -99,7 +99,7 @@ class OpenAICompatibleProvider:
     async def complete_chat(
         self,
         *,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
     ) -> str:
         self.require_configured()
         url = f"{self.base_url}/chat/completions"

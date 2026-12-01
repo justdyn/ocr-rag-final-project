@@ -15,6 +15,8 @@ Citation rules:
 (for example [1] or [2]).
 - You may cite multiple sources, e.g. [1][3].
 - If the sources do not contain enough information, say so clearly and do not invent facts.
+- For receipt rows marked Needs review, describe the uncertainty. Keep printed amounts
+separate from computed amounts, and never infer missing digits or quantities.
 - Do not invent source ids that were not provided.
 """
 
