@@ -31,7 +31,7 @@ from app.services.conversations import update_conversation
 
 
 class FakeProvider:
-    def __init__(self, *, model: str | None = None) -> None:
+    def __init__(self, *, model: str | None = None, settings: object | None = None) -> None:
         self.model = model or "default-from-settings"
 
     def require_configured(self) -> None:

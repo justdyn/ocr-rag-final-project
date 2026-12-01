@@ -18,7 +18,8 @@ concurrency:
 jobs:
   test:
     name: Pytest & Scripts
-    runs-on: ubuntu-latest
+    # ponytail: 3.12.9 has no linux-26.04 asset; stay on 24.04 until the pin is >=3.12.13
+    runs-on: ubuntu-24.04
     # ponytail: sentence-transformers/chroma make first install slow; cache pip when it hurts
     timeout-minutes: 30
     defaults:
@@ -32,6 +33,10 @@ jobs:
           python-version-file: '.python-version'
           cache: pip
           cache-dependency-path: backend/requirements.txt
+
+      - name: Install Tesseract
+        # ponytail: course-agent CLI OCRs corpus PNGs; pytesseract is only the wrapper
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
 
       - name: Install dependencies
         run: |

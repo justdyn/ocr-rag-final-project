@@ -68,43 +68,6 @@ async def main() -> None:
     }
     fake = _FakeClient(_FakeResponse(200, upstream))
 
-    with patch("app.services.llm.models_catalog.httpx.AsyncClient", return_value=fake):
-        page = await catalog.list_models(offset=0, limit=2)
-        assert len(page.items) == 2
-        assert page.items[0]["id"] == "gpt-4o-mini"
-        assert page.items[1]["id"] == "gpt-4o"
-        assert page.has_more is True
-        assert page.next_offset == 2
-
-        page2 = await catalog.list_models(offset=2, limit=2)
-        assert [i["id"] for i in page2.items] == ["claude-sonnet"]
-        assert page2.has_more is False
-        assert page2.next_offset is None
-
-        # Cache: second call must not re-hit upstream (fake still returns same)
-        searched = await catalog.list_models(q="claude", offset=0, limit=10)
-        assert [i["id"] for i in searched.items] == ["claude-sonnet"]
-
-    # OpenRouter forwards q/offset/limit
-    catalog.clear_models_cache()
-    os.environ["LLM_BASE_URL"] = "https://openrouter.ai/api/v1"
-    get_settings.cache_clear()
-    or_fake = _FakeClient(
-        _FakeResponse(
-            200,
-            {"data": [{"id": "openai/gpt-4o", "name": "GPT-4o"}]},
-        )
-    )
-    with patch("app.services.llm.models_catalog.httpx.AsyncClient", return_value=or_fake):
-        page = await catalog.list_models(q="gpt", offset=10, limit=25)
-        assert or_fake.last_params == {"offset": 10, "limit": 25, "q": "gpt"}
-        assert page.items[0]["id"] == "openai/gpt-4o"
-
-    # Router: missing key → 503
-    catalog.clear_models_cache()
-    os.environ.pop("LLM_API_KEY", None)
-    get_settings.cache_clear()
-
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     import app.models  # noqa: F401
@@ -114,6 +77,44 @@ async def main() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     Session = async_sessionmaker(engine, expire_on_commit=False)
+
+    async with Session() as db:
+        with patch("app.services.llm.models_catalog.httpx.AsyncClient", return_value=fake):
+            page = await catalog.list_models(db, offset=0, limit=2)
+            assert len(page.items) == 2
+            assert page.items[0]["id"] == "gpt-4o-mini"
+            assert page.items[1]["id"] == "gpt-4o"
+            assert page.has_more is True
+            assert page.next_offset == 2
+
+            page2 = await catalog.list_models(db, offset=2, limit=2)
+            assert [i["id"] for i in page2.items] == ["claude-sonnet"]
+            assert page2.has_more is False
+            assert page2.next_offset is None
+
+            # Cache: second call must not re-hit upstream (fake still returns same)
+            searched = await catalog.list_models(db, q="claude", offset=0, limit=10)
+            assert [i["id"] for i in searched.items] == ["claude-sonnet"]
+
+        # OpenRouter forwards q/offset/limit
+        catalog.clear_models_cache()
+        os.environ["LLM_BASE_URL"] = "https://openrouter.ai/api/v1"
+        get_settings.cache_clear()
+        or_fake = _FakeClient(
+            _FakeResponse(
+                200,
+                {"data": [{"id": "openai/gpt-4o", "name": "GPT-4o"}]},
+            )
+        )
+        with patch("app.services.llm.models_catalog.httpx.AsyncClient", return_value=or_fake):
+            page = await catalog.list_models(db, q="gpt", offset=10, limit=25)
+            assert or_fake.last_params == {"offset": 10, "limit": 25, "q": "gpt"}
+            assert page.items[0]["id"] == "openai/gpt-4o"
+
+    # Router: missing key → 503
+    catalog.clear_models_cache()
+    os.environ.pop("LLM_API_KEY", None)
+    get_settings.cache_clear()
 
     app = create_app()
 
