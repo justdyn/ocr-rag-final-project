@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 
 @runtime_checkable
@@ -21,7 +21,7 @@ class LLMProvider(Protocol):
     async def complete_chat(
         self,
         *,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
     ) -> str:
         """Return the full assistant text (non-streaming)."""
         ...

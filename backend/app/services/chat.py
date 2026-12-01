@@ -34,6 +34,7 @@ from app.schemas.query import QueryChunkResult
 from app.services.llm.base import LLMConfigError, LLMProvider, LLMProviderError
 from app.services.llm.openai_compatible import get_llm_provider
 from app.services.llm.prompt import build_rag_messages
+from app.services.llm.receipt_vision import ReceiptImage, add_receipt_transcripts, receipt_images
 from app.services.llm_config import resolve_llm_settings
 from app.services.memory import (
     retrieve_relevant_memories,
@@ -66,6 +67,7 @@ class ChatPrepared:
     # (new conversation, or retry after a failed first attempt).
     needs_title: bool = False
     attachment_filenames: list[str] | None = None
+    receipt_images: list[ReceiptImage] | None = None
 
 
 def _title_from_query(query: str) -> str:
@@ -283,6 +285,9 @@ async def prepare_chat(
     )
     # Same list is emitted on SSE `sources`, non-streaming JSON, and message.sources.
     sources = await _enrich_source_filenames(db, bundle.sources)
+    images = []
+    if scope_type == "knowledge" and convo.knowledge_id == scope_id:
+        images = await receipt_images(db, user_id=user_id, sources=sources)
     attachments = await _resolve_message_attachments(
         db, user_id=user_id, file_ids=attachment_file_ids
     )
@@ -315,6 +320,7 @@ async def prepare_chat(
         user_id=user_id,
         needs_title=needs_title,
         attachment_filenames=attachment_filenames or None,
+        receipt_images=images or None,
     )
     return prepared, provider
 
@@ -422,6 +428,8 @@ async def stream_chat_events(
     parts: list[str] = []
     error_message: str | None = None
     try:
+        if prepared.receipt_images:
+            await add_receipt_transcripts(provider, prepared.messages, prepared.receipt_images)
         async for delta in provider.stream_chat(messages=prepared.messages):
             parts.append(delta)
             yield format_sse("token", {"delta": delta})
@@ -506,6 +514,8 @@ async def complete_chat_json(
 ) -> ChatCompletionResponse:
     """Non-streaming path for evaluation harness."""
     try:
+        if prepared.receipt_images:
+            await add_receipt_transcripts(provider, prepared.messages, prepared.receipt_images)
         content = await provider.complete_chat(messages=prepared.messages)
     except LLMConfigError as exc:
         raise ChatServiceError("llm_not_configured", exc.message, 503) from exc

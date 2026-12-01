@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageOps
+
+from app.services.ocr.receipt import receipt_layout, receipt_rows
 
 
 class TesseractNotAvailableError(RuntimeError):
@@ -19,6 +21,7 @@ class TesseractNotAvailableError(RuntimeError):
 class OcrPageResult:
     text: str
     confidence: float | None  # 0–100 average from Tesseract, if available
+    rows: list[dict] | None = None
 
 
 @lru_cache(maxsize=1)
@@ -60,9 +63,16 @@ def ocr_image(image: Image.Image) -> OcrPageResult:
             confidences.append(value)
 
     confidence = sum(confidences) / len(confidences) if confidences else None
-    return OcrPageResult(text=text, confidence=confidence)
+    rows = None
+    if receipt_layout(text):
+        try:
+            table_text = pytesseract.image_to_string(image, config="--psm 6", timeout=15)
+        except RuntimeError:
+            table_text = text
+        rows = receipt_rows(table_text)
+    return OcrPageResult(text=text, confidence=confidence, rows=rows)
 
 
 def ocr_image_path(path: str) -> OcrPageResult:
     with Image.open(path) as img:
-        return ocr_image(img.convert("RGB"))
+        return ocr_image(ImageOps.exif_transpose(img).convert("RGB"))
