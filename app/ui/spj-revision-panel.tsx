@@ -43,7 +43,7 @@ const actionsStyle = css({ display: 'flex', flexWrap: 'wrap', gap: '8px' })
 const sectionNames = { spby: 'SPBY', line: 'Baris nominal', photo: 'Dokumentasi' }
 const fieldNames: Record<string, string> = {
   payee: 'Penerima', purpose: 'Uraian pembayaran', qty: 'Jumlah barang', unit_price: 'Harga satuan',
-  included: 'Masuk perhitungan', date: 'Tanggal', vendor: 'Nama toko', notes: 'Keterangan barang',
+  included: 'Masuk perhitungan', date: 'Tanggal', vendor: 'Nama toko',
   number: 'Nomor SPBY', receipt_reference: 'Rujukan kuitansi', invoice_reference: 'Rujukan nota',
   mak: 'Kegiatan / Output / MAK', code: 'Kode', tkdn: 'TKDN', program: 'Program studi',
   activity: 'Nama kegiatan', bpp_name: 'Nama BPP', bpp_nip: 'NIP BPP', ppk_name: 'Nama PPK',

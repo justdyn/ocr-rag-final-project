@@ -727,6 +727,18 @@ def test_patch_draft_preserves_confidence_and_extra_fields():
 
 
 
+def test_documentation_without_attachment_notes_has_blank_description():
+    from io import BytesIO
+
+    from docx import Document
+
+    from app.services.spj_package import fill_document
+
+    fields = {"lines": [{"desc": "Kertas dari transaksi", "qty": 2}]}
+    document = Document(BytesIO(fill_document(fields, {})))
+    assert document.tables[0].cell(4, 1).text == ""
+
+
 def test_conversation_package_isolated_and_frozen(tmp_path, monkeypatch):
     from io import BytesIO
     from zipfile import ZipFile
@@ -792,6 +804,7 @@ def test_conversation_package_isolated_and_frozen(tmp_path, monkeypatch):
             first = (await c.post("/api/conversations/chat-a/spj/draft")).json()
             second = (await c.post("/api/conversations/chat-b/spj/draft")).json()
             assert first["conversation_id"] == "chat-a"
+            assert first["fields"]["mak"] == "7730.DBA.002.051.E.521211"
             assert not first["fields"].get("purpose")
             assert first["id"] != second["id"]
             url = f"/api/spj/drafts/{first['id']}"
@@ -801,12 +814,18 @@ def test_conversation_package_isolated_and_frozen(tmp_path, monkeypatch):
                     {"qty": 2, "unit_price": 12500, "line_total": 1},
                     {"qty": 1, "unit_price": 9000, "spby_index": 1},
                 ],
-                "details": {"purpose": "Kebutuhan kegiatan", "recipient_nip": "001234567890123456"},
+                "details": {"purpose": "Kebutuhan kegiatan", "recipient_nip": "001234567890123456",
+                            "mak": "7730.DBA.002.051.E.521212", "program": "Sistem Informasi"},
                 "additional_spby": [{"date": "2026-11-24", "payee": "Toko kedua", "purpose": "Barang kedua"}],
                 "evidence_ids": ["f2", "f1", "f_bare"],
                 "evidence_roles": {"f1": "store_photo", "f2": "goods_photo", "f_bare": "receipt"},
-                "photo_groups": [{"store_photo": "f1", "goods_photo": "f2"}],
+                "photo_groups": [{
+                    "program": "Sistem Informasi", "vendor": "Toko Perlengkapan", "store_photo": "f1", "goods_photo": "f2",
+                    "notes": "Ringkasan otomatis lama",
+                }],
+                "evidence_notes": {"f1": "Tampak depan toko", "f2": "Kertas untuk kegiatan", "f_bare": "Nota pembelian"},
             }
+            assert (await c.patch(url, json={**changes, "evidence_notes": {"f_oth": "Di luar draf"}})).status_code == 422
             mismatch = await c.patch(url, json={**changes, "evidence_roles": {"f1": "receipt", "f2": "goods_photo"}})
             assert mismatch.status_code == 422
             photo = tmp_path / "photo-1.png"
@@ -814,9 +833,24 @@ def test_conversation_package_isolated_and_frozen(tmp_path, monkeypatch):
             photo.write_bytes(b"invalid image")
             assert (await c.patch(url, json=changes)).status_code == 422
             photo.write_bytes(original_photo)
+            async with session() as db:
+                row = await db.get(File, "f1")
+                row.data = {**row.data, "text": "Nota pembelian. Total Rp 12500"}
+                await db.commit()
+            receipt_image = await c.patch(url, json=changes)
+            assert receipt_image.status_code == 422
+            assert "terdeteksi sebagai nota" in receipt_image.json()["detail"]
+            async with session() as db:
+                row = await db.get(File, "f1")
+                row.data = {key: value for key, value in row.data.items() if key != "text"}
+                await db.commit()
             saved = await c.patch(url, json=changes)
             assert saved.status_code == 200, saved.text
             assert saved.json()["document_total_computed"] == 34000
+            assert saved.json()["fields"]["evidence_notes"] == changes["evidence_notes"]
+            assert saved.json()["fields"]["photo_groups"][0]["program"] == "Sistem Informasi"
+            assert saved.json()["fields"]["mak"] == "7730.DBA.002.051.E.521212"
+            assert saved.json()["fields"]["additional_spby"][0]["mak"] == "7730.DBA.002.051.E.521211"
             assert saved.json()["spby_summaries"] == [
                 {"total": 25000, "terbilang": "Dua puluh lima ribu rupiah"},
                 {"total": 9000, "terbilang": "Sembilan ribu rupiah"},
@@ -874,15 +908,52 @@ def test_conversation_package_isolated_and_frozen(tmp_path, monkeypatch):
                 with ZipFile(spj_package.TEMPLATES / "spby.xlsx") as template:
                     base = etree.fromstring(template.read(spj_package.SHEET))
                 filled = etree.fromstring(sheet)
-                for address in ("K6", "F22", "B34", "B35", "L34", "L35"):
-                    cell = f".//{{*}}c[@r='{address}']"
-                    assert etree.tostring(filled.find(cell)) == etree.tostring(base.find(cell))
+                assert etree.tostring(filled.find(".//{*}c[@r='K6']")) == etree.tostring(base.find(".//{*}c[@r='K6']"))
+                for number, mak in enumerate(("7730.DBA.002.051.E.521212", "7730.DBA.002.051.E.521211"), 1):
+                    sheet = etree.fromstring(workbook.read(f"xl/worksheets/sheet{number}.xml"))
+                    for address, expected in {
+                        "F22": mak,
+                        "B34": "Desy Ridho Rahayu, S.Si.",
+                        "B35": "NIP 199112212019032018",
+                        "L34": "Dr. Swastya Rahastama, S.Si., M.Si.",
+                        "L35": "NIP 199210082019031018",
+                    }.items():
+                        assert sheet.findtext(f".//{{*}}c[@r='{address}']/{{*}}is/{{*}}t") == expected
                 document = Document(BytesIO(archive.read("Foto toko dan barang.docx")))
                 assert len(document.inline_shapes) == 2
+                assert "PRODI Sistem Informasi" in document.paragraphs[0].text
+                assert document.tables[0].cell(1, 1).text == "Toko Perlengkapan"
+                assert document.tables[0].cell(4, 1).text.splitlines() == [
+                    "Tampak depan toko", "Kertas untuk kegiatan",
+                ]
+                assert any(paragraph.text.endswith(": Nota pembelian") for paragraph in document.paragraphs)
             pdf = await c.get(f"{url}/export?format=pdf")
             assert pdf.status_code == 200
             assert "attachment" in pdf.headers["content-disposition"]
             assert pdf.content == preview.content
+
+            # A photo uploaded after the draft was opened is already a chat member.
+            new_photo = tmp_path / "new-photo.png"
+            Image.new("RGB", (30, 20), "white").save(new_photo)
+            async with session() as db:
+                row = _file("new-photo", "u1", {})
+                row.filename = new_photo.name
+                row.path = str(new_photo)
+                db.add(row)
+                await db.flush()
+                db.add(KnowledgeFile(id="link-new-photo", knowledge_id="k1", file_id=row.id, created_at=NOW))
+                await db.commit()
+            second_url = f"/api/spj/drafts/{second['id']}"
+            added = await c.patch(second_url, json={
+                "revision": second["revision"], "lines": second["fields"]["lines"],
+                "evidence_ids": ["new-photo"], "evidence_roles": {"new-photo": "store_photo"},
+                "photo_groups": [{"program": "Teknik Informatika", "store_photo": "new-photo"}],
+                "evidence_notes": {"new-photo": "Pintu masuk toko"},
+            })
+            assert added.status_code == 200, added.text
+            loaded = (await c.get(second_url)).json()["fields"]
+            assert loaded["photo_groups"][0]["store_photo"] == "new-photo"
+            assert loaded["evidence_notes"]["new-photo"] == "Pintu masuk toko"
 
     asyncio.run(run())
 

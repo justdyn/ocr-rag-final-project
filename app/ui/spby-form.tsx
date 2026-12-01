@@ -7,6 +7,7 @@ export const spbyFields = [
   ['date', 'Tanggal SPBY'], ['payee', 'Kepada'],
   ['purpose', 'Untuk pembayaran'], ['recipient_nip', 'NIP penerima'],
 ] as const
+const spbyEditFields = [...spbyFields, ['mak', 'Kegiatan / Output / MAK']] as const
 
 type Props = {
   index: number
@@ -30,8 +31,22 @@ const formStyle = css({
 })
 const actionsStyle = css({ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px' })
 
+const indonesianMonths = 'januari februari maret april mei juni juli agustus september oktober november desember'.split(' ')
+
+function calendarDate(value: string): string {
+  const words = /^(\d{1,2})\s+([a-z]+)\s+(\d{4})$/i.exec(value.trim())
+  const month = words ? indonesianMonths.indexOf(words[2].toLowerCase()) + 1 : 0
+  const iso = words && month
+    ? `${words[3]}-${String(month).padStart(2, '0')}-${words[1].padStart(2, '0')}`
+    : value.trim()
+  if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(iso)) return ''
+  const date = new Date(iso)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : ''
+}
+
 export function SpbyForm(handle: Handle<Props>) {
-  const values = { ...handle.props.document }
+  const values = handle.props.document
+  const initialDate = calendarDate(values.date ?? '')
   let focused = false
   const firstMissing = spbyFields.find(([field]) => !values[field]?.trim())?.[0] ?? 'date'
   function focusField(node: Element | null, key: string) {
@@ -46,28 +61,33 @@ export function SpbyForm(handle: Handle<Props>) {
       on('submit', async (event) => {
         event.preventDefault()
         if (handle.props.disabled) return
-        for (const [key] of spbyFields) {
+        const edited = { ...values }
+        for (const [key] of spbyEditFields) {
           const field = event.currentTarget.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${key}"]`)
-          if (field) values[key] = field.value
+          if (field && (key !== 'date' || field.value !== initialDate)) edited[key] = field.value
         }
-        if (await handle.props.save(values) && !handle.signal.aborted) {
+        if (await handle.props.save(edited) && !handle.signal.aborted) {
           handle.props.cancel()
         }
       }),
     ]}>
-      {spbyFields.map(([key, label]) => {
+      {spbyEditFields.map(([key, label]) => {
         return (
           <label key={key} data-wide={key === 'purpose' ? '' : undefined}>
             {label}
             {key === 'purpose' ? (
               <textarea name={key} rows={2} maxLength={1000} disabled={handle.props.disabled}
                 defaultValue={values[key] ?? ''} mix={ref((node) => focusField(node, key))} />
+            ) : key === 'date' ? (
+              <input name={key} type="date" defaultValue={initialDate} disabled={handle.props.disabled}
+                mix={ref((node) => focusField(node, key))} />
             ) : (
               <input name={key} maxLength={key === 'recipient_nip' ? 32 : 1000}
                 defaultValue={values[key] ?? ''} disabled={handle.props.disabled}
                 inputMode={key === 'recipient_nip' ? 'numeric' : undefined}
                 mix={ref((node) => focusField(node, key))} />
             )}
+            {key === 'date' && !initialDate && values.date ? <small>Tanggal tersimpan: {values.date}</small> : null}
           </label>
         )
       })}
@@ -123,7 +143,7 @@ export function renderSpbyDocuments(props: DocumentsProps) {
         const missing = spbyFields.filter(([key]) => !document[key]?.trim())
         const summary = props.summaries?.[index]
         const values = [
-          ...spbyFields.map(([key, label]) => [label, document[key]]),
+          ...spbyEditFields.map(([key, label]) => [label, document[key]]),
           ['Penerima uang/Uang Muka Kerja', document.payee],
           ['Lunas dibayar tanggal', document.date],
           ['Diterima tanggal', document.date],

@@ -30,6 +30,14 @@ def apply_package_edits(fields: dict, body: dict) -> None:
     ):
         raise HTTPException(status_code=422, detail="Peran bukti tidak valid.")
     fields["evidence_roles"] = roles
+    if "evidence_notes" in body:
+        notes = body["evidence_notes"]
+        error = "Keterangan lampiran tidak valid."
+        if not isinstance(notes, dict) or notes.keys() - known.keys():
+            raise HTTPException(status_code=422, detail=error)
+        fields["evidence_notes"] = {
+            file_id: _clean_text(value, error) for file_id, value in notes.items()
+        }
     fields.update(_clean_details(body.get("details", {})))
     existing_additional = fields.get("additional_spby", [])
     additional = body.get("additional_spby", existing_additional)
@@ -54,15 +62,15 @@ def apply_package_edits(fields: dict, body: dict) -> None:
             raise HTTPException(status_code=422, detail="Invalid photo documentation")
         item = {}
         for key in ("date", "vendor", "notes", "store_photo", "goods_photo"):
-            value = group.get(key, "")
-            if not isinstance(value, str) or len(value) > 1000 or any(ord(ch) < 32 and ch not in "\t\n\r" for ch in value):
-                raise HTTPException(status_code=422, detail="Invalid photo documentation")
+            value = _clean_text(group.get(key, ""), "Invalid photo documentation")
             if key.endswith("_photo") and value:
                 if value not in fields["evidence_ids"] or roles.get(value) != key:
                     if "photo_groups" in body:
                         raise HTTPException(status_code=422, detail="Pilih gambar dengan peran yang sesuai untuk dokumentasi.")
                     value = ""
-            item[key] = value.strip()
+            item[key] = value
+        if "program" in group:
+            item["program"] = _clean_text(group["program"], "Nama Prodi tidak valid.")
         normalized.append(item)
     fields["photo_groups"] = normalized
 
@@ -74,10 +82,13 @@ def _clean_details(details: Any) -> dict:
     for key in (*CELLS, "program", "activity"):
         if key not in details:
             continue
-        value = details[key]
-        if not isinstance(value, str) or len(value) > 1000 or any(ord(ch) < 32 and ch not in "\t\n\r" for ch in value):
-            raise HTTPException(status_code=422, detail=f"Invalid {key}")
-        cleaned[key] = value.strip()
+        cleaned[key] = _clean_text(details[key], f"Invalid {key}")
     return cleaned
+
+
+def _clean_text(value: Any, error: str) -> str:
+    if not isinstance(value, str) or len(value) > 1000 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", value):
+        raise HTTPException(status_code=422, detail=error)
+    return value.strip()
 
 

@@ -1,21 +1,14 @@
-import {
-  clientEntry,
-  on,
-  ref,
-  type Handle,
-  type SerializableProps,
-  type SerializableValue,
-  css,
-} from 'remix/component'
+import { clientEntry, css, on, ref, type Handle, type SerializableProps, type SerializableValue } from 'remix/component'
 import { animate } from 'framer-motion/dom'
 import { renderSpbyDocuments, spbyFields } from './spby-form.tsx'
 import { SpjRevisionPanel } from './spj-revision-panel.tsx'
 import { routes } from '../routes.ts'
 import {
   attachSpjEvidence, matchPhotoRoles, spjDetailsFromFields, spjPackageFields,
-  type SpjDetails, type SpjEvidence, type SpjPhotoGroup,
+  type SpjDetails, type SpjEvidence, type SpjPhotoGroup, type SpjPhotoSlot,
 } from './spj-package-fields.tsx'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
+import { MAX_UPLOAD_BYTES } from '../utils/file-errors.ts'
 import {
   spjReviewRootStyle, spjReviewWorkspaceStyle,
   spjReviewHeaderStyle,
@@ -49,6 +42,7 @@ export interface SpjFields {
   date: string
   currency: string
   lines: SpjLineItem[]
+  evidence_notes?: Record<string, string>
   confidence?: number
   below_threshold?: boolean
   [key: string]: SerializableValue
@@ -61,6 +55,7 @@ export interface SpjDraftSerializable extends SerializableProps {
   document_total_computed: number
   confirmed: boolean
   revision?: string
+  spby_default_mak?: string
   spby_summaries?: { total: number; terbilang: string }[]
 }
 export interface SpjReviewPanelProps extends SerializableProps {
@@ -103,12 +98,13 @@ export const SpjReviewPanel = clientEntry(
     let previewUrl: string | null = null
     handle.signal.addEventListener('abort', () => { if (previewUrl) URL.revokeObjectURL(previewUrl) })
     const isPackage = Boolean(draft.conversation_id)
-    const evidence = (draft.fields.evidence ?? []) as SpjEvidence[]
+    let evidence = (draft.fields.evidence ?? []) as SpjEvidence[]
     let selected = (draft.fields.evidence_ids ?? evidence.map((file) => file.id)) as string[]
     let roles = (draft.fields.evidence_roles ?? {}) as Record<string, string>
-    let groups = (draft.fields.photo_groups ?? [{
+    let groups = (draft.fields.photo_groups ?? []) as SpjPhotoGroup[]
+    if (!groups.length) groups = [{
       date: draft.fields.date || '', vendor: draft.fields.vendor || '',
-    }]) as SpjPhotoGroup[]
+    }]
     if (!draft.confirmed) groups = matchPhotoRoles(groups, roles)
     let documents = [spjDetailsFromFields(draft.fields),
       ...((draft.fields.additional_spby ?? []) as SpjDetails[])]
@@ -158,7 +154,7 @@ export const SpjReviewPanel = clientEntry(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patch ?? (isPackage
             ? { lines, revision: draft.revision, details: editedDocuments[0], additional_spby: editedDocuments.slice(1),
-                evidence_ids: selected, evidence_roles: roles, photo_groups: groups }
+                evidence_ids: selected, evidence_roles: roles, photo_groups: groups, evidence_notes: draft.fields.evidence_notes }
             : { lines })),
           signal: handle.signal,
         })
@@ -169,6 +165,8 @@ export const SpjReviewPanel = clientEntry(
         } else {
           draft = (await res.json()) as SpjDraftSerializable
           if (isPackage) {
+            evidence = (draft.fields.evidence ?? []) as SpjEvidence[]
+            selected = (draft.fields.evidence_ids ?? evidence.map((file) => file.id)) as string[]
             documents = [spjDetailsFromFields(draft.fields), ...((draft.fields.additional_spby ?? []) as SpjDetails[])]
             roles = (draft.fields.evidence_roles ?? {}) as Record<string, string>
             groups = matchPhotoRoles((draft.fields.photo_groups ?? []) as SpjPhotoGroup[], roles)
@@ -185,29 +183,45 @@ export const SpjReviewPanel = clientEntry(
         if (!handle.signal.aborted) handle.update()
       }
     }
-    async function uploadEvidence(file: File) {
-      if (uploading || dirty || !draft.conversation_id) return
+    async function uploadEvidence(file: File, index: number, slot: SpjPhotoSlot) {
+      if (uploading || saving || previewing || confirming || draft.confirmed || !draft.conversation_id) return
       uploading = true
       notice = null
       handle.update()
       try {
-        await attachSpjEvidence(file, draft.knowledge_id, draft.conversation_id)
-        if (!handle.signal.aborted) window.location.reload()
+        if (!/\.(png|jpe?g)$/i.test(file.name) || !file.size) throw new Error('Pilih foto PNG atau JPEG yang dapat dibuka.')
+        if (file.size > MAX_UPLOAD_BYTES) throw new Error('Pilih foto berukuran maksimal 25 MiB.')
+        const url = URL.createObjectURL(file)
+        try {
+          const image = new Image()
+          image.src = url
+          await image.decode().catch(() => { throw new Error('Foto tidak dapat dibuka. Pilih foto lain.') })
+        } finally {
+          URL.revokeObjectURL(url)
+        }
+        const uploaded = await attachSpjEvidence(file, draft.knowledge_id)
+        if (handle.signal.aborted) return
+        evidence = [...evidence, uploaded]
+        selected = [...selected, uploaded.id]
+        roles = { ...roles, [uploaded.id]: slot }
+        groups = groups.map((group, current) => current === index ? { ...group, [slot]: uploaded.id } : group)
+        markEdited()
       } catch (error) {
         notice = error instanceof Error ? error.message : 'Unggah bukti gagal.'
+      } finally {
         uploading = false
         if (!handle.signal.aborted) handle.update()
       }
     }
     async function previewPackage(url: string) {
-      const incomplete = documents.findIndex((document) => spbyFields.some(([key]) => !document[key]?.trim()))
+      const incomplete = draft.confirmed ? -1 : documents.findIndex((document) => spbyFields.some(([key]) => !document[key]?.trim()))
       if (incomplete !== -1) {
         editingSpby = incomplete
         notice = 'Lengkapi data wajib SPBY sebelum membuat pratinjau.'
         handle.update()
         return
       }
-      const noTransactions = documents.findIndex((_, index) =>
+      const noTransactions = draft.confirmed ? -1 : documents.findIndex((_, index) =>
         !draft.fields.lines.some((line) => (line.spby_index ?? 0) === index && isIncluded(line)))
       if (noTransactions !== -1) {
         notice = `Tambahkan transaksi ke SPBY ${noTransactions + 1} sebelum membuat pratinjau.`
@@ -266,7 +280,7 @@ export const SpjReviewPanel = clientEntry(
     function renderSpby() {
       const busy = !ready || saving || confirming || previewing || uploading
       return renderSpbyDocuments({
-        documents: editingSpby === documents.length ? [...documents, {}] : documents,
+        documents: editingSpby === documents.length ? [...documents, { mak: draft.spby_default_mak }] : documents,
         editing: editingSpby, locked: draft.confirmed, busy,
         restoreFocus: (index, element) => {
           if (restoreSpbyFocus !== index || !element) return
@@ -458,39 +472,45 @@ export const SpjReviewPanel = clientEntry(
               >
                 {isPackage ? 'Unduh PDF' : SHELL_COPY.spjReviewDownload}
               </a>
-              {isPackage && (draft.confirmed ? (
+              {isPackage && draft.confirmed ? (
                 <a href={`${exportUrl}?format=zip`} mix={spjReviewDownloadStyle}>Unduh ZIP</a>
-              ) : (
+              ) : null}
+              {isPackage ? (
                 <button type="button" disabled={dirty || saving || confirming || previewing || uploading || editingSpby !== null || belowThreshold}
-                  mix={[spjReviewDownloadStyle, on('click', () => { void previewPackage(`${exportUrl}?preview=true`) })]}>
+                  mix={[spjReviewDownloadStyle, on('click', () => { void previewPackage(`${exportUrl}?${draft.confirmed ? 'format=pdf' : 'preview=true'}`) })]}>
                   {previewing ? 'Menyiapkan PDF…' : 'Pratinjau PDF'}
                 </button>
-              ))}
+              ) : null}
             </div>
           </div>
           {showNotice ? <p role="status" mix={spjReviewNoticeStyle}>{notice ?? SHELL_COPY.spjReviewLowConfidence}</p> : null}
+          {uploading ? <p role="status">Mengunggah bukti…</p> : null}
           {isPackage && dirty ? <p role="status">Simpan perubahan untuk melihat pratinjau terbaru.</p> : null}
           {isPackage && !dirty && !previewed && !draft.confirmed && !belowThreshold
             ? <p role="status">Periksa pratinjau PDF sebelum mengonfirmasi paket.</p> : null}
           {previewUrl ? <iframe title="Pratinjau PDF SPJ" src={previewUrl} mix={spjPdfPreviewStyle} /> : null}
           {isPackage ? <div mix={spjReviewWorkspaceStyle}>
-            <div>{renderSpby()}{!draft.confirmed ? <SpjRevisionPanel draftId={draft.id}
-              blocked={dirty || saving || confirming || previewing || uploading || editingSpby !== null} apply={handleSave} /> : null}</div>
-            <aside aria-label="Bukti dan dokumentasi">{spjPackageFields({
-              evidence, selected, groups, roles,
-              disabled: draft.confirmed || saving || confirming || previewing || uploading || editingSpby !== null,
-              canUpload: !draft.confirmed, uploadDisabled: dirty,
-              uploading,
-              onUpload: (file) => { void uploadEvidence(file) },
-              onSelect: (ids) => { selected = ids; markEdited() },
-              onGroups: (items) => { groups = items; markEdited() },
-              onRole: (id, role) => {
-                roles = { ...roles, [id]: role }
-                if (!role) delete roles[id]
-                groups = matchPhotoRoles(groups, roles)
+            {renderSpby()}
+            {spjPackageFields({
+              evidence, groups, program: documents[0].program, defaultVendor: draft.fields.vendor,
+              notes: draft.fields.evidence_notes,
+              onNote: (id, note, previousNoteId) => {
+                const evidence_notes = { ...draft.fields.evidence_notes, [id]: note }
+                if (previousNoteId && previousNoteId !== id) delete evidence_notes[previousNoteId]
+                draft = { ...draft, fields: { ...draft.fields, evidence_notes } }
                 markEdited()
               },
-            })}</aside>
+              disabled: draft.confirmed || saving || confirming || previewing || uploading || editingSpby !== null,
+              canUpload: !draft.confirmed,
+              onPhoto: (index, slot, file) => { void uploadEvidence(file, index, slot) },
+              onGroups: (items) => { groups = items; markEdited() },
+              onGroup: (index, change) => {
+                groups = groups.map((group, current) => current === index ? { ...group, ...change } : group)
+                markEdited()
+              },
+            })}
+            {!draft.confirmed ? <SpjRevisionPanel draftId={draft.id}
+              blocked={dirty || saving || confirming || previewing || uploading || editingSpby !== null} apply={handleSave} /> : null}
           </div> : null}
           {renderLines()}
         </div>

@@ -13,6 +13,7 @@ export type SpjDraftRecord = {
   document_total_computed: number
   confirmed: boolean
   revision?: string
+  spby_default_mak?: string
   spby_summaries?: { total: number; terbilang: string }[]
 }
 

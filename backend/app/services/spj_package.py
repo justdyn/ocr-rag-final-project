@@ -26,8 +26,15 @@ from app.services.spj_fields import compute_document_total
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates" / "spj"
 SHEET = "xl/worksheets/sheet1.xml"
 SPREADSHEET = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+DEFAULT_SPBY_MAK = "7730.DBA.002.051.E.521211"
 CELLS = {
-    "date": "G6", "payee": "F13", "purpose": "F14", "recipient_nip": "H35",
+    "date": "G6", "payee": "F13", "purpose": "F14", "recipient_nip": "H35", "mak": "F22",
+}
+SIGNATORY_CELLS = {
+    "B34": "Desy Ridho Rahayu, S.Si.",
+    "B35": "NIP 199112212019032018",
+    "L34": "Dr. Swastya Rahastama, S.Si., M.Si.",
+    "L35": "NIP 199210082019031018",
 }
 
 
@@ -55,9 +62,22 @@ def spby_summary(fields: dict) -> dict[str, int | str]:
     return {"total": total, "terbilang": f"{terbilang(total).capitalize()} rupiah"}
 
 
+def _spby_mak(fields: dict) -> str:
+    return (fields.get("mak") or "").strip() or DEFAULT_SPBY_MAK
+
+
+def with_spby_mak_defaults(fields: dict) -> dict:
+    result = {**fields, "mak": _spby_mak(fields)}
+    if "additional_spby" in fields:
+        result["additional_spby"] = [{**row, "mak": _spby_mak(row)} for row in fields["additional_spby"]]
+    return result
+
+
 def _fill_sheet(sheet, fields: dict) -> bytes:
     values = {address: fields.get(key) or "" for key, address in CELLS.items()}
+    values[CELLS["mak"]] = _spby_mak(fields)
     summary = spby_summary(fields)
+    values.update(SIGNATORY_CELLS)
     values.update({"F9": summary["total"], "C12": summary["terbilang"]})
     nip = values["H35"]
     if not nip.upper().startswith("NIP"):
@@ -150,30 +170,37 @@ def _photo_title(fields: dict) -> tuple[str, str]:
     )
 
 
-def _photo_details(fields: dict, group: dict) -> tuple[str, str, str]:
-    return (
-        group.get("date") or fields.get("date") or "",
-        group.get("vendor") or fields.get("vendor") or "",
-        group.get("notes") or ", ".join(
-            f"{line.get('desc', '')} ({line.get('qty', 1)})" for line in fields["lines"] if line.get("included", True)
-        ),
-    )
-
-
 def fill_document(fields: dict, evidence: dict[str, tuple[str, Path]]) -> bytes:
     document = Document(TEMPLATES / "store-goods.docx")
-    heading, activity = _photo_title(fields)
+    groups = fields.get("photo_groups") or [{}]
+    program = groups[0].get("program", fields.get("program"))
+    heading, activity = _photo_title({**fields, "program": program})
     document.paragraphs[0].runs[0].text = heading
     document.paragraphs[1].runs[0].text = activity
     table = document.tables[0]
     blank_table = deepcopy(table._tbl)
-    groups = fields.get("photo_groups") or [{}]
+    evidence_notes = fields.get("evidence_notes", {})
+    notes = {
+        file_id: note for file_id in evidence
+        if (note := evidence_notes.get(file_id))
+    }
+    photo_ids = set()
     for index, group in enumerate(groups):
         if index:
             table._tbl.addnext(deepcopy(blank_table))
             table = document.tables[index]
-        for row, value in zip((0, 1, 4), _photo_details(fields, group), strict=True):
-            table.cell(row, 1).text = value
+            next_program = group.get("program", fields.get("program"))
+            if next_program != program:
+                program = next_program
+                title, _ = _photo_title({**fields, "program": program})
+                paragraph = document.add_paragraph(title, style=document.paragraphs[0].style)
+                paragraph.alignment = document.paragraphs[0].alignment
+                table._tbl.addprevious(paragraph._p)
+        assigned = (group.get("store_photo"), group.get("goods_photo"))
+        photo_ids.update(assigned)
+        table.cell(0, 1).text = group.get("date") or fields.get("date") or ""
+        table.cell(1, 1).text = group.get("vendor") or fields.get("vendor") or ""
+        table.cell(4, 1).text = "\n".join(notes[file_id] for file_id in assigned if file_id in notes)
         for row, key in ((2, "store_photo"), (3, "goods_photo")):
             paragraph = table.cell(row, 1).paragraphs[0]
             paragraph.clear()
@@ -186,6 +213,14 @@ def fill_document(fields: dict, evidence: dict[str, tuple[str, Path]]) -> bytes:
                 photo.seek(0)
                 width = min(3.8, 2.4 * image.width / image.height)
                 paragraph.add_run().add_picture(photo, width=Inches(width))
+    other_notes = [
+        f"{evidence[file_id][0]}: {note}" for file_id, note in notes.items()
+        if file_id not in photo_ids
+    ]
+    if other_notes:
+        document.add_heading("Keterangan lampiran", level=2)
+        for note in other_notes:
+            document.add_paragraph(note)
     output = BytesIO()
     document.save(output)
     return output.getvalue()

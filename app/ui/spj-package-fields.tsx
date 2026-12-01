@@ -2,7 +2,7 @@ import { css, on } from 'remix/component'
 
 import { routes } from '../routes.ts'
 import { postAddKnowledgeFileJson } from '../utils/composer-knowledge-client.ts'
-import { ACCEPTED_UPLOAD_ACCEPT, validateClientUpload } from '../utils/file-errors.ts'
+import { validateClientUpload } from '../utils/file-errors.ts'
 import { postLibraryUpload } from '../utils/file-upload-client.ts'
 import { spjReviewDownloadStyle } from './styles/spj/spj-review-styles.ts'
 
@@ -27,48 +27,76 @@ const details = {
 
 export type SpjDetails = Partial<Record<keyof typeof details, string>>
 export type SpjEvidence = { id: string; name: string; receipt_hint?: boolean }
-const evidenceRoles = [
-  ['', 'Belum diklasifikasi'], ['receipt', 'Nota/kuitansi'],
-  ['store_photo', 'Foto toko'], ['goods_photo', 'Foto barang'],
-] as const
 export type SpjPhotoGroup = {
   date?: string
+  program?: string
   vendor?: string
-  notes?: string
   store_photo?: string
   goods_photo?: string
 }
+export const photoSlots = [['store_photo', 'Foto Toko'], ['goods_photo', 'Foto Barang']] as const
+export type SpjPhotoSlot = typeof photoSlots[number][0]
 
 const gridStyle = css({
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
-  gap: '12px',
-  margin: 0,
-  padding: '0',
-  border: '0',
+  containerType: 'inline-size',
   minWidth: 0,
-  '& label': { display: 'grid', gap: '5px', fontSize: '14px', minWidth: 0 },
-  '& input, & select': {
-    width: '100%', boxSizing: 'border-box', minWidth: 0, minHeight: '36px', padding: '6px 10px',
-    border: '1px solid var(--home-border)', borderRadius: '10px',
-    background: 'var(--home-bg)', color: 'var(--home-fg)', font: 'inherit',
-  },
-  '& :focus-visible': { outline: '2px solid var(--home-subtle)', outlineOffset: '2px' },
+  minInlineSize: 0,
+  margin: 0,
+  padding: '16px',
+  border: '1px solid var(--home-border)',
+  borderRadius: '16px',
+  '& legend': { paddingInline: '8px', fontSize: '0.9375rem', fontWeight: 600 },
 })
 
 const sectionStyle = css({
-  display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '12px', minWidth: 0,
-  '& h2': { margin: 0, fontSize: '16px', fontWeight: 600 },
-  '& p': { margin: 0, fontSize: '14px', color: 'var(--home-subtle)' },
-  '& label': { display: 'grid', gap: '5px', minWidth: 0 },
-  '& input[type="file"]': { width: '100%', minWidth: 0, font: 'inherit' },
-  '& select': { minWidth: 0, width: '100%', padding: '6px 10px', border: '1px solid var(--home-border)',
-    borderRadius: '10px', background: 'var(--home-bg)', color: 'var(--home-fg)', font: 'inherit' },
+  display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '20px', minWidth: 0,
+  '& h2': { margin: 0, fontSize: '1.125rem', fontWeight: 650, lineHeight: 1.25 },
+  '& > button': { justifySelf: 'start' },
 })
 
-const evidenceRowStyle = css({
-  display: 'flex', gap: '8px', alignItems: 'center',
-  '& a': { flex: 1, minWidth: 0, overflowWrap: 'anywhere', color: 'inherit' },
+const fieldsStyle = css({
+  display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)',
+  '@container (min-width: 448px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+  gap: '20px 16px', alignItems: 'start',
+  '& label': { display: 'grid', gap: '8px', minWidth: 0, fontSize: '0.875rem', fontWeight: 500 },
+  '& input:not([type="file"]), & textarea': {
+    width: '100%', boxSizing: 'border-box', minWidth: 0, minHeight: '44px', padding: '10px 12px',
+    border: '1px solid var(--home-border-strong)', borderRadius: '10px',
+    background: 'var(--home-bg)', color: 'var(--home-fg)', font: 'inherit',
+    fontSize: '1rem', fontWeight: 400,
+  },
+  '& textarea': { resize: 'vertical' },
+  '& [data-wide]': { gridColumn: '1 / -1' },
+  '& > button': { justifySelf: 'start' },
+  '& small': { fontSize: '0.8125rem', fontWeight: 400, color: 'var(--home-subtle)' },
+  '& :focus-visible': { outline: '2px solid var(--home-fg)', outlineOffset: '2px' },
+})
+
+const photoStyle = css({
+  display: 'grid', gap: '8px', minWidth: 0,
+  '& a': {
+    display: 'grid', gap: '8px', minWidth: 0, padding: '8px', borderRadius: '12px',
+    border: '1px solid var(--home-border)', color: 'inherit', overflowWrap: 'anywhere',
+  },
+  '& img': {
+    display: 'block', width: '100%', aspectRatio: '4 / 3', maxHeight: '192px', objectFit: 'contain',
+    borderRadius: '8px', background: 'var(--home-surface)',
+  },
+})
+
+const fileControlStyle = css({
+  position: 'relative', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 10px',
+  minHeight: '44px', padding: '6px 8px', borderRadius: '12px', boxSizing: 'border-box',
+  border: '1px solid var(--home-border-strong)', background: 'var(--home-surface)',
+  '& strong': {
+    padding: '5px 12px', borderRadius: '9999px', background: 'var(--home-fg)',
+    color: 'var(--home-bg)', fontWeight: 600,
+  },
+  '& input': { position: 'absolute', inset: 0, width: '100%', height: '100%', margin: 0, opacity: 0, cursor: 'pointer' },
+  '& input:disabled': { cursor: 'default' },
+  '&[data-disabled]': { opacity: 0.6 },
+  '&:focus-within': { outline: '2px solid var(--home-fg)', outlineOffset: '2px' },
+  '@media (hover: hover)': { '&:not([data-disabled]):hover': { borderColor: 'var(--home-fg)' } },
 })
 
 export function spjDetailsFromFields(fields: Record<string, unknown>): SpjDetails {
@@ -79,17 +107,16 @@ export function spjDetailsFromFields(fields: Record<string, unknown>): SpjDetail
 
 type PackageProps = {
   evidence: SpjEvidence[]
-  selected: string[]
   groups: SpjPhotoGroup[]
-  roles: Record<string, string>
-  onRole: (id: string, role: string) => void
+  notes?: Record<string, string>
+  program?: string
+  defaultVendor?: string
+  onNote: (id: string, value: string, previousNoteId?: string) => void
   disabled: boolean
   canUpload: boolean
-  uploadDisabled: boolean
-  uploading: boolean
-  onUpload: (file: File) => void
-  onSelect: (ids: string[]) => void
+  onPhoto: (index: number, slot: SpjPhotoSlot, file: File) => void
   onGroups: (groups: SpjPhotoGroup[]) => void
+  onGroup: (index: number, change: Partial<SpjPhotoGroup>) => void
 }
 
 export function matchPhotoRoles(groups: SpjPhotoGroup[], roles: Record<string, string>) {
@@ -100,115 +127,85 @@ export function matchPhotoRoles(groups: SpjPhotoGroup[], roles: Record<string, s
   }))
 }
 
-export async function attachSpjEvidence(file: File, knowledgeId: string, conversationId: string) {
+export async function attachSpjEvidence(file: File, knowledgeId: string) {
   const invalid = validateClientUpload(file)
   if (invalid) throw new Error(invalid)
   const upload = await postLibraryUpload(file).done
   if (!upload.ok) throw new Error(upload.error)
   const attachment = await postAddKnowledgeFileJson(knowledgeId, upload.file.id)
   if (!attachment.ok) throw new Error(attachment.error)
-  const updated = await fetch(routes.spj.open.href({ conversationId }), { method: 'POST' })
-  if (!updated.ok) throw new Error('Bukti tersimpan. Buka ulang draf untuk memuatnya.')
+  return { id: upload.file.id, name: upload.file.filename }
 }
 
 export function spjPackageFields(props: PackageProps) {
-  const { evidence, selected, groups, disabled } = props
-  const images = evidence.filter((file) =>
-    selected.includes(file.id) && /\.(jpg|jpeg|png|webp)$/i.test(file.name),
-  )
-  const ordered = [...selected, ...evidence.map((row) => row.id).filter((id) => !selected.includes(id))]
+  const { evidence, groups, disabled } = props
   const byId = new Map(evidence.map((row) => [row.id, row]))
-  function move(index: number, target: number) {
-    const ids = [...selected]
-    ;[ids[index], ids[target]] = [ids[target], ids[index]]
-    props.onSelect(ids)
-  }
 
   return (
-    <>
-      <section mix={sectionStyle}>
-        <h2>Bukti paket</h2>
-        <p>Pilih berkas dan atur urutan lampiran PDF.</p>
-        {props.canUpload ? (
-          <label>
-            {props.uploading ? 'Mengunggah bukti…' : 'Unggah bukti'}
-            <input type="file" accept={ACCEPTED_UPLOAD_ACCEPT} disabled={disabled || props.uploadDisabled}
-              mix={on('change', (event) => {
-                const file = event.currentTarget.files?.item(0)
-                if (file) props.onUpload(file)
-                event.currentTarget.value = ''
-              })} />
-          </label>
-        ) : null}
-        {ordered.map((id, index) => {
-          const file = byId.get(id)
-          if (!file) return null
-          const included = selected.includes(id)
-          const assigned = groups.some((group) => group.store_photo === id || group.goods_photo === id)
-          return (
-            <div key={id}>
-              <div mix={evidenceRowStyle}>
-                <input type="checkbox" checked={included} disabled={disabled || assigned}
-                  aria-label={`Sertakan ${file.name}`}
-                  mix={on('change', () => props.onSelect(
-                    included ? selected.filter((value) => value !== id) : [...selected, id],
-                  ))} />
-                <a href={routes.files.content.href({ fileId: id })} target="_blank" rel="noreferrer">{file.name}</a>
-                {included ? <>
-                  <button type="button" aria-label={`Naikkan ${file.name}`} disabled={disabled || index === 0}
-                    mix={on('click', () => move(index, index - 1))}>&uarr;</button>
-                  <button type="button" aria-label={`Turunkan ${file.name}`} disabled={disabled || index === selected.length - 1}
-                    mix={on('click', () => move(index, index + 1))}>&darr;</button>
-                </> : null}
-              </div>
-              <label>
-                Peran bukti
-                {file.receipt_hint ? <small>Dugaan nota dari OCR. Periksa isi berkas.</small> : null}
-                <select aria-label={`Peran ${file.name}`} value={props.roles[id] ?? ''} disabled={disabled}
-                  mix={on('change', (event) => props.onRole(id, event.currentTarget.value))}>
-                  {evidenceRoles.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
+    <section mix={sectionStyle} aria-labelledby="spj-documentation-heading">
+      <h2 id="spj-documentation-heading">Surat Pertanggung Jawaban</h2>
+      {groups.map((group, index) => {
+        const noteId = group.store_photo || group.goods_photo
+        function update(key: 'program' | 'vendor', value: string) {
+          props.onGroup(index, { [key]: value })
+        }
+        return (
+          <fieldset key={index} disabled={disabled} mix={gridStyle}>
+            <legend>Bukti Lampiran {index + 1}</legend>
+            <div mix={fieldsStyle}>
+              <label>Nama Prodi
+                <input value={group.program ?? props.program ?? ''} maxLength={1000}
+                  mix={on('input', (event) => update('program', event.currentTarget.value))} />
               </label>
-            </div>
-          )
-        })}
-      </section>
-      <section mix={sectionStyle}>
-        <h2>Foto toko dan barang</h2>
-        {groups.map((group, index) => {
-          function update(key: keyof SpjPhotoGroup, value: string) {
-            props.onGroups(groups.map((item, current) => index === current ? { ...item, [key]: value } : item))
-          }
-          return (
-            <fieldset key={index} disabled={disabled} mix={gridStyle}>
-              <legend>Dokumentasi {index + 1}</legend>
-              {([['date', 'Tanggal'], ['vendor', 'Nama toko'], ['notes', 'Keterangan barang']] as const)
-                .map(([key, label]) => (
-                  <div key={key}><strong>{label}</strong><p>{group[key] || 'Belum tersedia'}</p></div>
-                ))}
-              {([['store_photo', 'Foto toko'], ['goods_photo', 'Foto barang']] as const)
-                .map(([key, label]) => (
-                  <label key={key}>{label}
-                    <select value={group[key] ?? ''} mix={on('change', (event) => update(key, event.currentTarget.value))}>
-                      <option value="">Pilih foto</option>
-                      {images.filter((image) => props.roles[image.id] === key || image.id === group[key])
-                        .map((image) => <option key={image.id} value={image.id}>{image.name}</option>)}
-                    </select>
-                  </label>
-                ))}
+              <label>Nama Toko
+                <input value={group.vendor ?? ''} maxLength={1000} placeholder={props.defaultVendor}
+                  mix={on('input', (event) => update('vendor', event.currentTarget.value))} />
+              </label>
+              {photoSlots.map(([key, label]) => {
+                const photo = byId.get(group[key] ?? '')
+                return (
+                  <div key={key} mix={photoStyle}>
+                    <label>{label}
+                      {props.canUpload ? <span mix={fileControlStyle} data-disabled={disabled ? '' : undefined}>
+                        <strong>{photo ? 'Ganti foto' : 'Pilih foto'}</strong>
+                        <small>PNG atau JPEG</small>
+                        <input type="file" aria-label={`${photo ? 'Ganti' : 'Pilih'} ${label.toLowerCase()}`}
+                          accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+                          mix={on('change', (event) => {
+                            const file = event.currentTarget.files?.item(0)
+                            if (file) props.onPhoto(index, key, file)
+                            event.currentTarget.value = ''
+                          })} />
+                      </span> : null}
+                    </label>
+                    {photo ? <a href={routes.files.content.href({ fileId: photo.id })} target="_blank" rel="noreferrer">
+                      <img src={routes.files.content.href({ fileId: photo.id })} alt={`${label} untuk bukti ${index + 1}`} />
+                      <bdi>{photo.name}</bdi>
+                    </a> : !props.canUpload ? <small>Belum ada foto.</small> : null}
+                  </div>
+                )
+              })}
+              <label data-wide="">Keterangan
+                <textarea rows={2} maxLength={1000} disabled={!noteId} value={props.notes?.[noteId ?? ''] ?? ''}
+                  mix={on('input', (event) => {
+                    if (noteId) props.onNote(noteId, event.currentTarget.value, group.goods_photo)
+                  })} />
+                {!noteId ? <small>Unggah foto untuk mengisi keterangan.</small> : null}
+              </label>
               {!disabled && groups.length > 1
-                ? <button type="button" mix={on('click', () => props.onGroups(groups.filter((_, i) => i !== index)))}>
-                    Hapus dokumentasi {index + 1}
+                ? <button data-wide="" type="button" mix={[spjReviewDownloadStyle,
+                    on('click', () => props.onGroups(groups.filter((_, i) => i !== index)))]}>
+                    Lepas baris {index + 1}
                   </button>
                 : null}
-            </fieldset>
-          )
-        })}
-        {!disabled ? <button type="button" disabled={groups.length >= 50}
-          mix={[spjReviewDownloadStyle, on('click', () => props.onGroups([...groups, {}]))]}>
-          Tambah dokumentasi
-        </button> : null}
-      </section>
-    </>
+            </div>
+          </fieldset>
+        )
+      })}
+      {props.canUpload ? <button type="button" disabled={disabled || groups.length >= 50}
+        mix={[spjReviewDownloadStyle, on('click', () => props.onGroups([...groups, { program: '' }]))]}>
+        Tambah Bukti Lampiran
+      </button> : null}
+    </section>
   )
 }
