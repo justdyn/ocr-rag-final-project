@@ -43,6 +43,11 @@ class FakeCSSStyleSheet {
 }
 globals.CSSStyleSheet = FakeCSSStyleSheet
 ;(dom.document as unknown as { adoptedStyleSheets: unknown[] }).adoptedStyleSheets = []
+// LinkeDOM omits the native defaultValue reflection on inputs.
+Object.defineProperty(dom.window.HTMLInputElement.prototype, 'defaultValue', {
+  get(this: HTMLInputElement) { return this.getAttribute('value') ?? '' },
+  set(this: HTMLInputElement, value: string) { this.setAttribute('value', value) },
+})
 
 // Mock fetch globally
 let originalFetch = globalThis.fetch
@@ -66,6 +71,7 @@ function makeDraft(overrides: Partial<{
   id: string
   knowledge_id: string
   conversation_id?: string | null
+  spby_default_mak?: string
   fields: {
     vendor: string
     date: string
@@ -73,6 +79,7 @@ function makeDraft(overrides: Partial<{
     lines: { desc: string; qty: number; unit_price: number; line_total: number; confidence?: number }[]
     confidence?: number
     below_threshold?: boolean
+    mak?: string
   }
   document_total_computed: number
   confirmed: boolean
@@ -97,7 +104,7 @@ function makeDraft(overrides: Partial<{
 }
 
 describe('spj-review-panel component', () => {
-  it('offers only evidence with the matching role in each photo slot', () => {
+  it('previews saved photos in their slots without showing the receipt as a photo', () => {
     const draft = makeDraft({ conversation_id: 'chat-a' })
     const fields = {
       ...draft.fields,
@@ -107,15 +114,55 @@ describe('spj-review-panel component', () => {
         { id: 'goods', name: 'barang.jpg' },
       ],
       evidence_roles: { receipt: 'receipt', store: 'store_photo', goods: 'goods_photo' },
-      photo_groups: [{}],
+      photo_groups: [{ store_photo: 'store', goods_photo: 'goods' }],
     }
     const view = render(<SpjReviewPanel initialDraft={{ ...draft, fields }} />)
     const root = view.$('[data-spj-review-panel]')!
-    const options = [...root.querySelectorAll('fieldset select')].map((select) =>
-      [...select.querySelectorAll('option')].map((option) => option.value))
-    assert.deepEqual(options, [['', 'store'], ['', 'goods']])
-    assert.match(root.textContent ?? '', /Dugaan nota dari OCR/)
+    const previews = [...root.querySelectorAll('fieldset img')].map((image) => image.getAttribute('src'))
+    assert.deepEqual(previews, ['/files/store/content', '/files/goods/content'])
+    assert.doesNotMatch(root.textContent ?? '', /Bukti paket/)
     view.cleanup()
+  })
+
+  it('uploads a new photo to the selected row and previews it before saving', async (t) => {
+    const draft = makeDraft({ conversation_id: 'chat-a' })
+    const image = new File(['image fixture'], 'toko.png', { type: 'image/png' })
+    const originalImage = globals.Image
+    const originalXhr = globals.XMLHttpRequest
+    globals.Image = class { async decode() {} }
+    globals.XMLHttpRequest = class {
+      upload = {}
+      status = 201
+      responseText = JSON.stringify({ file: { id: 'new-photo', filename: image.name } })
+      onload?: () => void
+      open(method: string, url: string) {
+        assert.equal(method, 'POST')
+        assert.equal(url, routes.files.upload.href())
+      }
+      setRequestHeader() {}
+      send(body: FormData) {
+        assert.equal((body.get('file') as File).name, image.name)
+        this.onload?.()
+      }
+    }
+    t.after(() => {
+      globals.Image = originalImage
+      globals.XMLHttpRequest = originalXhr
+    })
+    globalThis.fetch = async (url, init) => {
+      assert.equal(url, routes.knowledge.addFile.href({ knowledgeId: draft.knowledge_id }))
+      assert.deepEqual(JSON.parse(String(init?.body)), { file_id: 'new-photo' })
+      return new Response(null, { status: 204 })
+    }
+    const view = render(<SpjReviewPanel initialDraft={draft} />)
+    t.after(() => view.cleanup())
+    const slot = view.$('fieldset input[aria-label="Pilih foto toko"]')!
+    Object.defineProperty(slot, 'files', { value: { item: () => image } })
+    slot.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(view.$('fieldset img[alt="Foto Toko untuk bukti 1"]')?.getAttribute('src'), '/files/new-photo/content')
+    assert.ok(view.$('fieldset input[aria-label="Ganti foto toko"]'))
+    assert.equal(view.$('fieldset img[alt="Foto Barang untuk bukti 1"]'), null)
   })
 
   it('renders lines table with desc, qty, unit_price, line_total', () => {
@@ -227,7 +274,7 @@ describe('spj-review-panel component', () => {
     let view = render(<SpjReviewPanel initialDraft={draft} />)
     const root = view.$('[data-spj-review-panel]')!
     assert.equal(root.querySelectorAll('input[type=number]').length, 0)
-    const prompt = root.querySelector('textarea')!
+    const prompt = root.querySelector<HTMLTextAreaElement>('form textarea')!
     const wait = () => new Promise((resolve) => setTimeout(resolve, 40))
     const request = async () => {
       prompt.value = 'Perbaiki uraian'
@@ -250,8 +297,10 @@ describe('spj-review-panel component', () => {
     view.cleanup()
   })
 
-  it('opens the missing SPBY form before fetching preview and saves its NIP as text', async () => {
-    const draft = makeDraft({ conversation_id: 'chat-a' })
+  it('opens the missing SPBY form, saves MAK edits and preserves the default on a new SPBY', async () => {
+    const draft = makeDraft({ conversation_id: 'chat-a', spby_default_mak: '7730.DBA.002.051.E.521211' })
+    draft.fields.mak = '7730.DBA.002.051.E.521211'
+    draft.fields.date = '24 November 2026'
     let saved: Record<string, string> | undefined
     globalThis.fetch = async (url, init) => {
       assert.ok(!String(url).includes('/export'), 'incomplete form blocks PDF request')
@@ -266,23 +315,95 @@ describe('spj-review-panel component', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     const form = panel.querySelector('form[aria-label="Data SPBY 1"]')!
     assert.ok(form)
+    const date = form.querySelector<HTMLInputElement>('input[type="date"][name="date"]')!
+    assert.equal(date.value, '2026-11-24')
+    date.value = '2026-11-25'
     assert.equal(form.querySelectorAll('[required]').length, 0, 'editing a draft allows partial saves')
     const nip = form.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!
     nip.value = '012345678901234567'
+    const mak = form.querySelector<HTMLInputElement>('input[name="mak"]')!
+    assert.equal(mak.value, '7730.DBA.002.051.E.521211')
+    mak.value = '7730.DBA.002.051.E.521212'
     form.querySelector<HTMLTextAreaElement>('textarea[name="purpose"]')!.value = 'Pembelian alat tulis'
     form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
     await new Promise((resolve) => setTimeout(resolve, 0))
     assert.equal(saved?.recipient_nip, '012345678901234567')
+    assert.equal(saved?.date, '2026-11-25')
+    assert.equal(saved?.mak, '7730.DBA.002.051.E.521212')
     assert.equal(saved?.purpose, 'Pembelian alat tulis')
+    button('Tambah SPBY').click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const newMak = panel.querySelector<HTMLInputElement>('form[aria-label="Data SPBY 2"] input[name="mak"]')
+    assert.equal(newMak?.value, '7730.DBA.002.051.E.521211')
     view.cleanup()
   })
 
-  it('offers both exports after confirmation', () => {
+  it('saves documentation while preserving existing package evidence and notes', async () => {
+    const draft = makeDraft({ conversation_id: 'chat-a' })
+    const fields = { ...draft.fields, evidence: [
+      { id: 'nota', name: 'Nota.pdf' }, { id: 'barang', name: 'Barang.png' }, { id: 'toko', name: 'Toko.png' },
+    ], evidence_ids: ['barang', 'nota', 'toko'], evidence_roles: { nota: 'receipt', toko: 'store_photo', barang: 'goods_photo' },
+    evidence_notes: { nota: 'Bukti pembayaran', barang: 'test' },
+    photo_groups: [{ store_photo: 'toko', goods_photo: 'barang', notes: 'Ringkasan otomatis lama' }] }
+    let saved: Record<string, unknown> | undefined
+    globalThis.fetch = async (_url, init) => {
+      assert.equal(init?.method, 'PATCH')
+      const body = JSON.parse(String(init?.body))
+      saved = body
+      return Response.json({ ...draft, fields: { ...fields, ...body.details, ...body } })
+    }
+    const view = render(<SpjReviewPanel initialDraft={{ ...draft, fields }} />)
+    const panel = view.$('[data-spj-review-panel]')!
+    const documentation = panel.querySelector('section[aria-labelledby="spj-documentation-heading"]')!
+    assert.ok(documentation)
+    assert.ok((panel.textContent ?? '').indexOf('Data SPBY') < (panel.textContent ?? '').indexOf('Surat Pertanggung Jawaban'))
+    const firstRow = documentation.querySelector('fieldset')!
+    assert.deepEqual([...firstRow.querySelectorAll('label')].map((label) => label.firstChild?.textContent?.trim()),
+      ['Nama Prodi', 'Nama Toko', 'Foto Toko', 'Foto Barang', 'Keterangan'])
+    assert.equal(firstRow.querySelectorAll('input[type="file"]').length, 2)
+    assert.doesNotMatch(documentation.textContent ?? '', /Ringkasan otomatis lama/)
+    function enter(label: string, value: string) {
+      const input = [...documentation.querySelectorAll('input, textarea')].find(
+        (node) => node.getAttribute('aria-label') === label || node.closest('label')?.textContent?.trim() === label,
+      ) as HTMLInputElement | HTMLTextAreaElement | undefined
+      assert.ok(input, label)
+      input.value = value
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    }
+    enter('Nama Prodi', 'Sistem Informasi')
+    enter('Nama Toko', 'Toko Kertas')
+    enter('Keterangan', 'testjbdwbfijijasbfisbfsaufvsaufadvsadfsif')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    ;[...documentation.querySelectorAll('button')].find((b) => b.textContent === 'Tambah Bukti Lampiran')!.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(documentation.querySelectorAll('fieldset').length, 2)
+    ;[...panel.querySelectorAll('button')].find((b) => b.textContent === 'Save')!.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal((saved?.photo_groups as { program: string }[])[0].program, 'Sistem Informasi')
+    assert.equal((saved?.photo_groups as { vendor: string }[])[0].vendor, 'Toko Kertas')
+    assert.deepEqual(saved?.evidence_ids, ['barang', 'nota', 'toko'])
+    assert.deepEqual(saved?.evidence_roles, { nota: 'receipt', toko: 'store_photo', barang: 'goods_photo' })
+    assert.deepEqual(saved?.evidence_notes, { nota: 'Bukti pembayaran', toko: 'testjbdwbfijijasbfisbfsaufvsaufadvsadfsif' })
+    view.cleanup()
+  })
+
+  it('opens the confirmed PDF preview alongside both downloads', async () => {
+    globalThis.fetch = async (url, init) => {
+      assert.match(String(url), /\/export\?format=pdf$/)
+      assert.equal(init?.method, undefined)
+      return new Response('%PDF-1.4', { headers: { 'Content-Type': 'application/pdf' } })
+    }
     let view = render(<SpjReviewPanel initialDraft={makeDraft({
       conversation_id: 'chat-a', confirmed: true,
     })} />)
     assert.ok(view.$('a[href$="?format=pdf"]'))
     assert.ok(view.$('a[href$="?format=zip"]'))
+    const preview = [...view.$('[data-spj-review-panel]')!.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Pratinjau PDF')
+    assert.ok(preview && !preview.disabled)
+    preview.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.match(view.$('iframe[title="Pratinjau PDF SPJ"]')?.getAttribute('src') ?? '', /^blob:/)
     view.cleanup()
   })
 

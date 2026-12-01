@@ -17,9 +17,9 @@ from app.services.llm_config import resolve_llm_settings
 from app.services.retrieval.query import QueryServiceError, run_query
 from app.services.spj_package import CELLS
 
-DETAILS = (CELLS.keys() - {"recipient_nip"}) | {"program", "activity"}
+DETAILS = (CELLS.keys() - {"mak", "recipient_nip"}) | {"program", "activity"}
 LINE_KEYS = {"qty", "unit_price", "included"}
-PHOTO_KEYS = {"date", "vendor", "notes"}
+PHOTO_KEYS = {"date", "vendor"}
 
 
 class RevisionPrompt(BaseModel):
@@ -103,7 +103,8 @@ async def propose_revision(db: AsyncSession, draft: SpjDraft, instruction: str) 
                 "The rows in each section are numbered from 1. SPBY fields are only the keys shown. "
                 "For an NIP change, direct the operator to the SPBY form. "
                 "Line fields are qty, unit_price and included. Exclude duplicates with included=false. "
-                "Photo fields are date, vendor and notes. Never suggest totals, terbilang, or new rows. "
+                "Photo fields are date and vendor. Direct the operator to the attachment form for notes. "
+                "Never suggest totals, terbilang, or new rows. "
                 "Use a source id for evidence-based changes. Use null only for explicit operator instructions. "
                 "If the information is insufficient, return no changes and ask a focused question in message."
             )},

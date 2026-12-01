@@ -155,6 +155,7 @@ export default createController(routes.spj, {
         document_total_computed: draft.document_total_computed,
         confirmed: draft.confirmed,
         revision: draft.revision,
+        spby_default_mak: draft.spby_default_mak,
         spby_summaries: draft.spby_summaries,
       }
 

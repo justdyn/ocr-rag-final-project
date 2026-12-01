@@ -27,7 +27,8 @@ from app.core.config import get_settings
 from app.services.spj_revision import RevisionPrompt, propose_revision
 from app.services.spj_evidence import apply_package_edits, evidence_metadata
 from app.services.spj_package import (
-    PackageError, freeze_package, prepare_package, spby_documents, spby_summary, validate_photo_files,
+    DEFAULT_SPBY_MAK, PackageError, freeze_package, prepare_package, spby_documents, spby_summary,
+    validate_photo_files, with_spby_mak_defaults,
 )
 from app.services.spj_fields import (
     compute_document_total,
@@ -80,7 +81,7 @@ def _build_snapshot(member_files: list[File], *, package: bool = False) -> dict[
             "ready_evidence_ids": [row.id for row in member_files if row.status == "ready"],
             "payee": header["payee"] or vendor,
             "number": header["nomor"],
-            "mak": header["mak"],
+            "mak": DEFAULT_SPBY_MAK,
             "date": header["date"] or date,
         })
     return with_threshold(snapshot, get_settings().spj_extract_min_confidence)
@@ -90,11 +91,13 @@ def _to_body(draft: SpjDraft) -> dict[str, Any]:
     fields = draft.fields if isinstance(draft.fields, dict) else {}
     lines = fields.get("lines")
     total = compute_document_total({"lines": lines}) if isinstance(lines, list) else 0
+    view_fields = with_spby_mak_defaults(fields) if draft.conversation_id and not draft.confirmed else draft.fields
     return {
         "id": draft.id,
         "knowledge_id": draft.knowledge_id,
         "conversation_id": draft.conversation_id,
-        "fields": draft.fields,
+        "fields": view_fields,
+        **({"spby_default_mak": DEFAULT_SPBY_MAK} if draft.conversation_id else {}),
         "document_total_computed": total,
         "confirmed": draft.confirmed,
         "revision": _revision(fields),
@@ -181,7 +184,11 @@ async def _sync_draft_evidence(db: AsyncSession, draft: SpjDraft) -> None:
     known = {row["id"] for row in fresh["evidence"]}
     already_ready = set(before.get("ready_evidence_ids", []))
     lines = [line for line in before["lines"] if line.get("file_id", "") in known or not line.get("file_id")]
-    lines += [line for line in fresh["lines"] if line.get("file_id") and line["file_id"] not in already_ready]
+    lines += [
+        line for line in fresh["lines"]
+        if line.get("file_id") and line["file_id"] not in already_ready
+        and before.get("evidence_roles", {}).get(line["file_id"]) not in ("store_photo", "goods_photo")
+    ]
     if not lines:
         lines = fresh["lines"]
     fields = {**fresh, **before,
@@ -190,6 +197,8 @@ async def _sync_draft_evidence(db: AsyncSession, draft: SpjDraft) -> None:
         fields["evidence_roles"] = {key: role for key, role in before["evidence_roles"].items() if key in known}
     if "evidence_ids" in before:
         fields["evidence_ids"] = [file_id for file_id in before["evidence_ids"] if file_id in known]
+    if "evidence_notes" in before:
+        fields["evidence_notes"] = {key: note for key, note in before["evidence_notes"].items() if key in known}
     fields["photo_groups"] = [
         {key: ("" if key.endswith("_photo") and value not in known else value) for key, value in group.items()}
         for group in before.get("photo_groups", [])
@@ -240,6 +249,7 @@ async def confirm_spj_draft(
         if version_token != _revision(fields) or len(digest) != 64:
             raise HTTPException(status_code=409, detail="Preview the current PDF before confirming")
         _require_package_fields(fields)
+        await _check_draft_photos(db, draft, fields)
         original_fields = draft.fields
         await db.commit()
         version = uuid4().hex
@@ -252,7 +262,8 @@ async def confirm_spj_draft(
         result = await db.execute(
             update(SpjDraft)
             .where(SpjDraft.id == draft_id, SpjDraft.confirmed.is_(False), SpjDraft.fields == original_fields)
-            .values(fields={**fields, "package_version": version}, confirmed=True, updated_at=int(time.time()))
+            .values(fields={**with_spby_mak_defaults(fields), "package_version": version},
+                    confirmed=True, updated_at=int(time.time()))
             .execution_options(synchronize_session=False)
         )
         if not result.rowcount:
@@ -340,8 +351,18 @@ async def update_spj_draft(
         ]
     fields["lines"] = _recompute_line_totals(lines)
     if draft.conversation_id:
+        requested = body.get("evidence_ids")
+        if isinstance(requested, list) and all(isinstance(file_id, str) for file_id in requested):
+            known = {item["id"] for item in fields.get("evidence", [])}
+            added = set(requested) - known
+            if added:
+                fields["evidence"] = [*fields.get("evidence", []), *(
+                    evidence_metadata(row) for row in await _draft_members(db, draft.user_id, draft.knowledge_id)
+                    if row.id in added
+                )]
         apply_package_edits(fields, body)
         await _check_draft_photos(db, draft, fields)
+        fields = with_spby_mak_defaults(fields)
     result = await db.execute(
         update(SpjDraft)
         .where(SpjDraft.id == draft_id, SpjDraft.confirmed.is_(False), SpjDraft.fields == original_fields)
@@ -447,6 +468,12 @@ async def _package_evidence(db: AsyncSession, draft: SpjDraft, fields: dict,
         .where(File.id.in_(ids), File.user_id == draft.user_id,
                KnowledgeFile.knowledge_id == draft.knowledge_id)
     )).all()
+    assigned = {
+        group.get(slot) for group in fields.get("photo_groups", [])
+        for slot in ("store_photo", "goods_photo")
+    }
+    if any(row.id in assigned and evidence_metadata(row)["receipt_hint"] for row in rows):
+        raise HTTPException(status_code=422, detail="Foto terdeteksi sebagai nota. Pilih foto toko atau barang lain.")
     files = {row.id: (row.filename, Path(row.path)) for row in rows if row.path}
     if any(file_id not in files or not files[file_id][1].is_file() for file_id in ids):
         raise HTTPException(status_code=409, detail="Evidence is missing from this chat. Update the draft selection.")
