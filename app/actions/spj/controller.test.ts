@@ -16,6 +16,7 @@ type DraftRow = {
   fields: unknown
   document_total_computed: number
   confirmed: boolean
+  spby_default_mak?: string
 }
 
 let originalFetch = globalThis.fetch
@@ -29,6 +30,7 @@ function draftBody(draft: DraftRow) {
     fields: draft.fields,
     document_total_computed: draft.document_total_computed,
     confirmed: draft.confirmed,
+    spby_default_mak: draft.spby_default_mak,
   }
 }
 
@@ -225,12 +227,14 @@ describe('spj BFF proxy', () => {
       new Request('http://localhost/spj/knowledge/k1/draft', { method: 'POST', headers }),
     )
     let created = (await res.json()) as { id: string }
+    drafts.get(created.id)!.spby_default_mak = '7730.DBA.002.051.E.521211'
 
     res = await router.fetch(new Request(`http://localhost/spj/drafts/${created.id}/review`, { headers }))
     assert.equal(res.status, 200)
     assert.ok(res.headers.get('Content-Type')?.includes('text/html'))
     let html = await res.text()
     assert.ok(html.includes('data-spj-review-panel'))
+    assert.ok(html.includes('7730.DBA.002.051.E.521211'))
     assert.match(html, /<header[^>]*>[\s\S]*?aria-label="Page title"[\s\S]*?aria-label="Close SPJ review"[\s\S]*?<\/header>/)
   })
 

@@ -134,6 +134,7 @@ def _ocr_pdf_pages(
 
     texts: list[str] = []
     confidences: list[float] = []
+    receipt_rows = []
     try:
         pdf = pdfium.PdfDocument(str(path))
         try:
@@ -144,6 +145,7 @@ def _ocr_pdf_pages(
                 pil_image = bitmap.to_pil()
                 result = ocr_image(pil_image)
                 texts.append(result.text)
+                receipt_rows.extend({**row, "page": index + 1} for row in result.rows or [])
                 if result.confidence is not None:
                     confidences.append(result.confidence)
         finally:
@@ -169,6 +171,7 @@ def _ocr_pdf_pages(
             "text_layer_avg_chars_per_page": round(text_layer_avg, 2),
             "text_layer_threshold": TEXT_LAYER_MIN_CHARS_PER_PAGE,
             "ocr_fallback": True,
+            "receipt_rows": receipt_rows,
         },
     )
 
@@ -189,7 +192,7 @@ def _extract_image(path: Path) -> ExtractionResult:
         extraction_method="ocr:tesseract",
         page_count=1,
         ocr_confidence=result.confidence,
-        meta={"source": "image"},
+        meta={"source": "image", "receipt_rows": result.rows or []},
     )
 
 

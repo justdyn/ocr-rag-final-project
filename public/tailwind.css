@@ -198,6 +198,9 @@
   }
 }
 @layer utilities {
+  .\@container {
+    container-type: inline-size;
+  }
   .pointer-events-none {
     pointer-events: none;
   }
@@ -376,6 +379,9 @@
   .grow {
     flex-grow: 1;
   }
+  .border-collapse {
+    border-collapse: collapse;
+  }
   .origin-left {
     transform-origin: 0;
   }
@@ -484,6 +490,9 @@
   .px-1\.5 {
     padding-inline: calc(var(--spacing) * 1.5);
   }
+  .px-2 {
+    padding-inline: calc(var(--spacing) * 2);
+  }
   .px-2\! {
     padding-inline: calc(var(--spacing) * 2) !important;
   }
@@ -498,6 +507,9 @@
   }
   .py-0\.5 {
     padding-block: calc(var(--spacing) * 0.5);
+  }
+  .py-1\.5 {
+    padding-block: calc(var(--spacing) * 1.5);
   }
   .py-2 {
     padding-block: calc(var(--spacing) * 2);
@@ -581,6 +593,9 @@
   .text-muted {
     color: var(--color-muted);
   }
+  .text-subtle {
+    color: var(--color-subtle);
+  }
   .text-surface {
     color: var(--color-surface);
   }
@@ -625,10 +640,6 @@
   }
   .backdrop-blur-xs {
     --tw-backdrop-blur: blur(var(--blur-xs));
-    -webkit-backdrop-filter: var(--tw-backdrop-blur,) var(--tw-backdrop-brightness,) var(--tw-backdrop-contrast,) var(--tw-backdrop-grayscale,) var(--tw-backdrop-hue-rotate,) var(--tw-backdrop-invert,) var(--tw-backdrop-opacity,) var(--tw-backdrop-saturate,) var(--tw-backdrop-sepia,);
-    backdrop-filter: var(--tw-backdrop-blur,) var(--tw-backdrop-brightness,) var(--tw-backdrop-contrast,) var(--tw-backdrop-grayscale,) var(--tw-backdrop-hue-rotate,) var(--tw-backdrop-invert,) var(--tw-backdrop-opacity,) var(--tw-backdrop-saturate,) var(--tw-backdrop-sepia,);
-  }
-  .backdrop-filter {
     -webkit-backdrop-filter: var(--tw-backdrop-blur,) var(--tw-backdrop-brightness,) var(--tw-backdrop-contrast,) var(--tw-backdrop-grayscale,) var(--tw-backdrop-hue-rotate,) var(--tw-backdrop-invert,) var(--tw-backdrop-opacity,) var(--tw-backdrop-saturate,) var(--tw-backdrop-sepia,);
     backdrop-filter: var(--tw-backdrop-blur,) var(--tw-backdrop-brightness,) var(--tw-backdrop-contrast,) var(--tw-backdrop-grayscale,) var(--tw-backdrop-hue-rotate,) var(--tw-backdrop-invert,) var(--tw-backdrop-opacity,) var(--tw-backdrop-saturate,) var(--tw-backdrop-sepia,);
   }
@@ -749,6 +760,13 @@
       }
     }
   }
+  .hover\:bg-surface-muted {
+    &:hover {
+      @media (hover: hover) {
+        background-color: var(--color-surface-muted);
+      }
+    }
+  }
   .hover\:bg-white\/10 {
     &:hover {
       @media (hover: hover) {
@@ -821,6 +839,12 @@
       --tw-ring-offset-color: var(--color-background);
     }
   }
+  .focus-visible\:outline-2 {
+    &:focus-visible {
+      outline-style: var(--tw-outline-style);
+      outline-width: 2px;
+    }
+  }
   .focus-visible\:outline-none {
     &:focus-visible {
       --tw-outline-style: none;
@@ -861,6 +885,33 @@ html:has([data-attachment-preview]:popover-open) {
   to {
     transform: rotate(270deg);
   }
+}
+@media (forced-colors: none) {
+  [data-composer-dock][data-empty="false"] .chat-scroll-glass {
+    --chat-glass-fill: rgb(255 255 255 / .86);
+    background-image: linear-gradient(165deg, rgb(250 252 255 / .85), rgb(222 231 244 / .68));
+    --chat-glass-shadow: inset 0 1px 0 rgb(255 255 255 / .95),
+      0 0 0 1px rgb(37 53 80 / .10),
+      0 4px 14px rgb(37 53 80 / .12);
+    @media (prefers-reduced-transparency: reduce) {
+      --chat-glass-fill: var(--home-bg);
+      --chat-glass-shadow: 0 0 transparent;
+      background-image: none;
+    }
+  }
+}
+.assistant-response > :first-child {
+  margin-block-start: 0;
+}
+.assistant-response > :last-child {
+  margin-block-end: 0;
+}
+.assistant-response-actions {
+  margin-top: calc(var(--spacing) * 2);
+  display: flex;
+  min-height: calc(var(--spacing) * 8);
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
 }
 @property --tw-rotate-x {
   syntax: "*";

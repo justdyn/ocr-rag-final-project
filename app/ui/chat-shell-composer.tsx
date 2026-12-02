@@ -428,7 +428,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
             }),
           ]}
         />
-        <div mix={composerPillStyle}>
+        <div mix={composerPillStyle} class="chat-scroll-glass">
           {attachments.length > 0 ? (
             <ComposerAttachmentStrip
               attachments={attachments}

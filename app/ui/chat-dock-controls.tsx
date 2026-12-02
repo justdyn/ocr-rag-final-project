@@ -39,6 +39,7 @@ export function ChatDockControls(handle: Handle<ChatDockControlsProps>) {
       <div mix={dockControlsStyle} data-empty={empty ? 'true' : 'false'}>
         <button
           type="button"
+          class="chat-scroll-glass"
           mix={[
             scrollFabStyle,
             ref((node) => {

@@ -70,6 +70,17 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
             chunk_size=settings.chunk_size,
             chunk_overlap=settings.chunk_overlap,
         )
+        for row in (extracted.meta or {}).get("receipt_rows", []):
+            review = " | Needs review" if row["needs_review"] else ""
+            page = f"Page {row.get('page', 1)}"
+            qty = row["qty"] if row["qty"] is not None else "unknown"
+            row_text = (
+                f"{page} | Description: {row['description']} | Qty: {qty}"
+                f" | Unit Price: {row['unit_price']} IDR"
+                f" | Printed Line Total: {row['printed_total']} IDR{review}"
+            )
+            if len(row_text) <= settings.chunk_size:
+                chunks.append(row_text)
         if not chunks:
             raise ExtractionError("empty_chunks", "No chunks produced from extracted text")
 

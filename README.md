@@ -85,6 +85,17 @@ npm run typecheck
 npm run start     # mode produksi tanpa langkah build terpisah
 ```
 
+### Pratinjau PDF SPJ
+
+Pratinjau dan ekspor PDF mengonversi template XLSX dan DOCX menggunakan ONLYOFFICE Docs 10+. Untuk menjalankan konverter lokal, nyalakan Docker Desktop dalam mode Linux containers dan jalankan ini dari PowerShell:
+
+```powershell
+$tenshoOfficeSecret = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+docker run -d --restart unless-stopped --name tensho-onlyoffice -p 127.0.0.1:8085:80 -e "JWT_SECRET=$tenshoOfficeSecret" onlyoffice/documentserver:10.0.0
+```
+
+Tambahkan `SPJ_ONLYOFFICE_URL=http://127.0.0.1:8085` ke `backend/.env` dan isi `SPJ_ONLYOFFICE_JWT_SECRET` dengan nilai `$tenshoOfficeSecret` dari sesi PowerShell yang sama. Tunggu sampai `curl.exe -fsS http://127.0.0.1:8085/healthcheck` mengembalikan `true`, lalu restart FastAPI agar konfigurasi terbaca.
+
 ### Alur Pemakaian Singkat
 
 1. Buka `http://localhost:44100/login` dan masuk dengan akun lokal.

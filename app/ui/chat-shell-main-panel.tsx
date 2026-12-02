@@ -3,33 +3,11 @@
  * Composer attach/implicit-KB lives in chat-shell-composer.tsx (§2.2).
  * Viewport follow / ↓ / generating dots: .docs/prd/prds/chat-viewport.md.
  */
-import { clientEntry, ref, type Handle, type SerializableProps } from 'remix/component'
+import { clientEntry, type Handle, type SerializableProps } from 'remix/component'
 
 import { routes } from '../routes.ts'
-import { ChatDockControls } from './chat-dock-controls.tsx'
-import { ChatMessageBubble } from './chat-message-bubble.tsx'
-import { ChatHero } from './chat-shell/chat-hero.tsx'
-import { ShellMainHeader } from './chat-shell/main-header.tsx'
-import {
-  ChatModelSelector,
-  type ModelOption,
-} from './chat-shell/model-selector.tsx'
-import { ChatShellComposer } from './chat-shell-composer.tsx'
-import {
-  chatColumnStyle,
-  chatScrollRegionStyle,
-  chatThreadHiddenStyle,
-  chatThreadStyle,
-  composerDockStyle,
-  emptyStageHiddenStyle,
-  emptyStageStyle,
-  mainStyle,
-  scopePromptBodyStyle,
-  scopePromptStyle,
-  scopePromptTitleStyle,
-  shellAlertStyle,
-} from './styles/chat-shell/main-styles.ts'
-import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
+import type { ModelOption } from './chat-shell/model-selector.tsx'
+import { renderChatShellThread } from './chat-shell-thread-view.tsx'
 import {
   chatModelFirstPaint,
   readPreferredChatModel,
@@ -43,12 +21,13 @@ import {
   shouldEvaluateScroll,
 } from '../utils/chat-scroll.ts'
 import {
+  animate,
   animateGeneratingDots,
   animateScrollBottom,
   animateScrollFab,
+  prefersReducedMotion,
 } from '../utils/motion.ts'
 import {
-  chatErrorBannerCopy,
   cloneInitialMessages,
   newChatLocalId,
   runKnowledgeChatStream,
@@ -117,6 +96,7 @@ export const ChatShellMainPanel = clientEntry(
     let showScrollFab = false
     let boundScrollNode: HTMLElement | null = null
     let lastScrollTop: number | null = null
+    let dockDepthAnimation: ReturnType<typeof animate> | undefined
 
     let followScroll = createFollowScrollScheduler({
       getEl: () => listEl,
@@ -127,6 +107,7 @@ export const ChatShellMainPanel = clientEntry(
     handle.signal.addEventListener('abort', () => {
       abortController?.abort()
       followScroll.cancel()
+      dockDepthAnimation?.stop()
       if (boundScrollNode) {
         boundScrollNode.removeEventListener('scroll', onListScroll)
         boundScrollNode = null
@@ -160,9 +141,27 @@ export const ChatShellMainPanel = clientEntry(
       })
     }
 
+    function updateDockDepth(node: HTMLElement, scrolled: boolean) {
+      let property = '--chat-dock-depth'
+      let from = parseFloat(node.style.getPropertyValue(property)) || 0
+      let to = Number(scrolled)
+      dockDepthAnimation?.stop()
+      if (from === to) return
+      if (prefersReducedMotion()) {
+        node.style.setProperty(property, String(to))
+        return
+      }
+      dockDepthAnimation = animate(from, to, {
+        duration: 0.16,
+        ease: 'easeOut',
+        onUpdate: (value) => node.style.setProperty(property, String(value)),
+      })
+    }
+
     function onListScroll() {
       if (!listEl) return
       let top = listEl.scrollTop
+      if ((top > 1) !== ((lastScrollTop ?? 0) > 1)) updateDockDepth(listEl, top > 1)
       // Our follow tween fires scroll events too, and lands short of the bottom
       // when content grew mid-tween — skip ours, always honor user scroll-up.
       let evaluate = shouldEvaluateScroll({
@@ -185,6 +184,7 @@ export const ChatShellMainPanel = clientEntry(
       }
       boundScrollNode = node
       lastScrollTop = node.scrollTop
+      updateDockDepth(node, lastScrollTop > 1)
       node.addEventListener('scroll', onListScroll, { passive: true })
     }
 
@@ -373,7 +373,6 @@ export const ChatShellMainPanel = clientEntry(
         conversationId,
         conversationTitle: null,
         streamError: null,
-        animateLocalIds,
       }
 
       function maybeUpsertConversation() {
@@ -466,134 +465,15 @@ export const ChatShellMainPanel = clientEntry(
         applyServerScope(handle.props)
       }
 
-      let inChatMode =
-        authenticated &&
-        (messages.length > 0 || Boolean(knowledgeId && conversationId))
-      let banner = streamError ? chatErrorBannerCopy(streamError) : null
-      let showEmptyStage = !inChatMode
-
-      let composer = (
-        <ChatShellComposer
-          authenticated={authenticated}
-          knowledgeId={knowledgeId}
-          knowledgeName={knowledgeName}
-          conversationId={conversationId}
-          streaming={streaming}
-          resetGeneration={composerReset}
-          onSend={(query, sent) => {
-            void sendQuery(query, sent)
-          }}
-          onScopeReady={onScopeReady}
-        />
-      )
-
-      return (
-        <div
-          mix={mainStyle}
-          data-model-picker-open={modelPickerOpen ? 'true' : 'false'}
-        >
-          <ShellMainHeader
-            authenticated={authenticated}
-            glassChrome
-            modelControl={
-              authenticated ? (
-                <ChatModelSelector
-                  glassChrome
-                  selectedModelId={selectedModelId}
-                  selectedModelLabel={selectedModelLabel}
-                  onSelect={onModelSelect}
-                  onCatalogHint={onCatalogHint}
-                  onOpenChange={onModelPickerOpenChange}
-                />
-              ) : undefined
-            }
-          />
-          <div
-            mix={[
-              chatScrollRegionStyle,
-              ref((node) => {
-                if (node) bindListScroll(node as HTMLElement)
-              }),
-            ]}
-            data-empty={showEmptyStage ? 'true' : 'false'}
-            data-lenis-prevent=""
-          >
-            <div mix={chatColumnStyle}>
-              <div
-                mix={showEmptyStage ? emptyStageStyle : emptyStageHiddenStyle}
-                aria-hidden={showEmptyStage ? undefined : 'true'}
-              >
-                <div
-                  mix={showScopePrompt ? emptyStageHiddenStyle : undefined}
-                  aria-hidden={showScopePrompt ? 'true' : undefined}
-                >
-                  <ChatHero />
-                </div>
-                {showScopePrompt ? (
-                  <div mix={scopePromptStyle} role="dialog" aria-labelledby="scope-prompt-title">
-                    <h2 id="scope-prompt-title" mix={scopePromptTitleStyle}>
-                      {SHELL_COPY.scopePromptTitle}
-                    </h2>
-                    <p mix={scopePromptBodyStyle}>{SHELL_COPY.scopePromptBody}</p>
-                  </div>
-                ) : null}
-              </div>
-              {banner ? (
-                <div mix={shellAlertStyle} role="alert">
-                  <strong>{banner.title}</strong>
-                  <div>{banner.body}</div>
-                </div>
-              ) : null}
-              <ul
-                mix={
-                  showEmptyStage
-                    ? [chatThreadStyle, chatThreadHiddenStyle]
-                    : chatThreadStyle
-                }
-                aria-live="polite"
-                aria-hidden={showEmptyStage ? 'true' : undefined}
-              >
-                {messages.map((message) => {
-                  let shouldAnimate = animateLocalIds.has(message.localId)
-                  if (shouldAnimate) animateLocalIds.delete(message.localId)
-                  return (
-                    <ChatMessageBubble
-                      key={message.localId}
-                      message={message}
-                      animateEntrance={shouldAnimate}
-                    />
-                  )
-                })}
-              </ul>
-            </div>
-          </div>
-          <div
-            mix={composerDockStyle}
-            data-composer-dock=""
-            data-empty={showEmptyStage ? 'true' : 'false'}
-            aria-hidden={modelPickerOpen ? 'true' : undefined}
-          >
-            <div mix={chatColumnStyle}>
-              <ChatDockControls
-                showScrollFab={showScrollFab}
-                streaming={streaming}
-                empty={showEmptyStage}
-                onJumpToBottom={jumpToBottom}
-                onScrollFabRef={(el) => {
-                  scrollFabEl = el
-                }}
-                onGeneratingRef={(el) => {
-                  generatingEl = el
-                }}
-                onDotRef={(index, el) => {
-                  if (el) generatingDots[index] = el
-                }}
-              />
-              {composer}
-            </div>
-          </div>
-        </div>
-      )
+      return renderChatShellThread({
+        authenticated, messages, knowledgeId, knowledgeName, conversationId,
+        streaming, streamError, composerReset, sendQuery, onScopeReady, modelPickerOpen,
+        selectedModelId, selectedModelLabel, onModelSelect, onCatalogHint, onModelPickerOpenChange,
+        bindListScroll, showScopePrompt, animateLocalIds, showScrollFab, jumpToBottom,
+        onScrollFabRef: (el) => { scrollFabEl = el },
+        onGeneratingRef: (el) => { generatingEl = el },
+        onDotRef: (index, el) => { if (el) generatingDots[index] = el },
+      })
     }
   },
 )

@@ -10,14 +10,12 @@
 import type { Handle, RemixNode } from 'remix/component'
 import type {
   PhrasingContent,
-  Root,
   RootContent,
   TableRow,
 } from 'mdast'
 
 import { segmentCitedContent } from '../utils/chat-citations.ts'
 import {
-  completeStreamingMarkdown,
   isSafeUrl,
   parseMarkdown,
 } from '../utils/markdown-parse.ts'
@@ -48,18 +46,16 @@ export type MarkdownRenderProps = {
 }
 
 export function MarkdownRender(handle: Handle<MarkdownRenderProps>) {
-  // Setup-scope parse cache: identical content (token frames that changed
-  // nothing, soft-nav re-applies) reuses the last tree. ponytail: full
-  // re-parse per changed content (~1ms/KB); add rAF throttle or settled-prefix
-  // block cache only if long replies measurably jank.
-  let parsed: { content: string; root: Root } | null = null
+  let previous: MarkdownRenderProps | undefined
+  let rendered: RemixNode
 
   return () => {
-    let { content, keyPrefix, renderCitation } = handle.props
-    if (!parsed || parsed.content !== content) {
-      parsed = { content, root: parseMarkdown(completeStreamingMarkdown(content)) }
-    }
-    return <>{renderBlocks(parsed.root.children, keyPrefix, renderCitation)}</>
+    let props = handle.props
+    if (previous?.content === props.content && previous.keyPrefix === props.keyPrefix &&
+        previous.renderCitation === props.renderCitation) return rendered
+    previous = { ...props }
+    rendered = <>{renderBlocks(parseMarkdown(props.content).children, props.keyPrefix, props.renderCitation)}</>
+    return rendered
   }
 }
 
@@ -140,23 +136,7 @@ function renderListItem(
   keyBase: string,
   renderCitation?: CitationSink,
 ): RemixNode {
-  // Tight-list look: paragraph children flatten into the <li>; nested
-  // lists/quotes/code recurse as blocks after the inline run.
-  let inline: RemixNode[] = []
-  let blocks: RemixNode[] = []
-  for (let child of children) {
-    if (child.type === 'paragraph') {
-      inline.push(...renderPhrasing(child.children, `${keyBase}-p`, renderCitation))
-    } else {
-      blocks.push(renderBlocks([child], keyBase, renderCitation))
-    }
-  }
-  return (
-    <li key={keyBase} mix={mdListItemStyle}>
-      {inline}
-      {blocks}
-    </li>
-  )
+  return <li key={keyBase} mix={mdListItemStyle}>{renderBlocks(children, keyBase, renderCitation)}</li>
 }
 
 function renderBlocks(
@@ -165,7 +145,7 @@ function renderBlocks(
   renderCitation?: CitationSink,
 ): RemixNode[] {
   return nodes.flatMap((node, index): RemixNode | null => {
-    let key = `${keyBase}-b${index}`
+    let key = `${keyBase}-b${node.position?.start.offset ?? index}`
     switch (node.type) {
       case 'paragraph':
         return <p key={key} mix={mdParagraphStyle}>{renderPhrasing(node.children, key, renderCitation)}</p>
@@ -177,7 +157,7 @@ function renderBlocks(
       case 'list': {
         let Tag = node.ordered ? ('ol' as const) : ('ul' as const)
         return (
-          <Tag key={key} mix={mdListStyle}>
+          <Tag key={key} mix={mdListStyle} start={node.ordered ? node.start ?? undefined : undefined}>
             {node.children.map((item, itemIndex) =>
               renderListItem(item.children, `${key}-i${itemIndex}`, renderCitation),
             )}
@@ -188,14 +168,14 @@ function renderBlocks(
         return <blockquote key={key} mix={mdBlockquoteStyle}>{renderBlocks(node.children, key, renderCitation)}</blockquote>
       case 'code':
         return (
-          <pre key={key} mix={mdCodeBlockStyle}>
+          <pre key={key} mix={mdCodeBlockStyle} tabindex={0} aria-label={node.lang ? `${node.lang} code` : 'Code block'}>
             <code>{node.value}</code>
           </pre>
         )
       case 'table': {
         let [head, ...body] = node.children
         return (
-          <div key={key} mix={mdTableWrapStyle}>
+          <div key={key} mix={mdTableWrapStyle} tabindex={0} role="region" aria-label="Response table">
             <table mix={mdTableStyle}>
               {head ? <thead>{renderRow(head, 'th', `${key}-h`, renderCitation)}</thead> : null}
               {body.length ? (

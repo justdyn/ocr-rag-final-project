@@ -188,10 +188,7 @@ export const spjReviewNoticeStyle = css({
 
 export const spjReviewWorkspaceStyle = css({
   display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1.7fr) minmax(0, 1fr)',
+  gridTemplateColumns: 'minmax(0, 1fr)',
   gap: '24px',
   alignItems: 'start',
-  '& > div, & > aside': { display: 'grid', gap: '24px', minWidth: 0 },
-  '& > aside': { background: 'var(--home-surface)', padding: '16px', borderRadius: '16px' },
-  '@media (max-width: 850px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
 })

@@ -49,7 +49,7 @@ globals.CSSStyleSheet = FakeCSSStyleSheet
 // --- dynamic imports after the shim -----------------------------------------
 let { render } = await import('remix/component/test')
 let { MarkdownRender } = await import('./markdown-render.tsx')
-import type { RemixNode } from 'remix/component'
+import type { Handle, RemixNode } from 'remix/component'
 
 function renderMarkdown(
   content: string,
@@ -70,7 +70,7 @@ describe('MarkdownRender — blocks', () => {
     view.cleanup()
   })
 
-  it('renders ordered and unordered lists with flattened items', () => {
+  it('renders ordered and unordered lists with paragraphs inside items', () => {
     let view = renderMarkdown('- a\n- b\n\n1. one\n2. two\n')
     let ul = view.$('ul')
     let ol = view.$('ol')
@@ -88,7 +88,7 @@ describe('MarkdownRender — blocks', () => {
     view.cleanup()
   })
 
-  it('auto-closes a dangling fence mid-stream (no swallowed tail)', () => {
+  it('renders an unfinished fence without modifying its contents', () => {
     let view = renderMarkdown('```js\nlet x = 1')
     let code = view.$('pre code')
     assert.ok(code, 'dangling fence still renders a code block')
@@ -164,4 +164,34 @@ describe('MarkdownRender — citations', () => {
     assert.match(view.container.textContent ?? '', /\[3\]/)
     view.cleanup()
   })
+})
+
+it('keeps existing prose, citation and table row nodes as Markdown takes shape', async () => {
+  let stable = 'Intro [1].\n\n'
+  let content = stable + '| A | B |'
+  let update: () => Promise<unknown>
+  function Preview(handle: Handle) {
+    update = () => handle.update()
+    return () => <MarkdownRender content={content} keyPrefix="turn"
+      renderCitation={(id, key) => <button key={key}>Source {id}</button>} />
+  }
+
+  let view = render(<Preview />)
+  try {
+    let paragraph = view.$('p')
+    let citation = view.$('button')
+    assert.equal(view.$('table'), null)
+    content += '\n| --- | --- |\n| 1 | 2 |'
+    await view.act(() => update())
+    let row = view.$('tbody tr')
+    assert.ok(row)
+    assert.equal(view.$('p'), paragraph)
+    assert.equal(view.$('button'), citation)
+    content += '\n| 3 | 4 |'
+    await view.act(() => update())
+    assert.equal(view.$('tbody tr'), row)
+    assert.equal(view.$$('tbody tr').length, 2)
+  } finally {
+    view.cleanup()
+  }
 })

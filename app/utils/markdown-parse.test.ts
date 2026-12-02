@@ -6,7 +6,6 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
-  completeStreamingMarkdown,
   isSafeUrl,
   parseMarkdown,
 } from './markdown-parse.ts'
@@ -42,34 +41,6 @@ describe('parseMarkdown', () => {
     let root = parseMarkdown('before <script>alert(1)</script> after')
     let types_ = root.children.map((node) => node.type)
     assert.ok(types_.includes('paragraph'), `html is inline text within paragraph: ${types_}`)
-  })
-})
-
-describe('completeStreamingMarkdown', () => {
-  it('closes an unclosed ``` fence', () => {
-    let out = completeStreamingMarkdown('para\n\n```js\nlet x = 1')
-    assert.equal(out, 'para\n\n```js\nlet x = 1\n```')
-    assert.deepEqual(types(out), ['paragraph', 'code'])
-  })
-
-  it('closes with matching char and length (~~~ opener)', () => {
-    assert.equal(completeStreamingMarkdown('~~~\nraw'), '~~~\nraw\n~~~')
-  })
-
-  it('leaves balanced content untouched', () => {
-    let src = '```js\nlet x = 1\n```\n\ndone'
-    assert.equal(completeStreamingMarkdown(src), src)
-  })
-
-  it('treats fence-like lines inside an open block as content', () => {
-    let out = completeStreamingMarkdown('```\nnot a closer: ~~\n``')
-    assert.ok(out.endsWith('\n```'), `appends a real closer, got: ${out}`)
-  })
-
-  it('handles fence markers still streaming (no trailing newline)', () => {
-    let out = completeStreamingMarkdown('text\n\n```py')
-    assert.equal(out, 'text\n\n```py\n```')
-    assert.deepEqual(types(out), ['paragraph', 'code'])
   })
 })
 
