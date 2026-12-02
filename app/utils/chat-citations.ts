@@ -43,14 +43,3 @@ export function citationFileLabel(source: ChatSource): string {
   // Pre-fix persisted sources lack filename; avoid dumping raw UUIDs in the UI.
   return 'Attached file'
 }
-
-/** True when appending `delta` crosses a sentence/paragraph boundary (for entranceFast). */
-export function crossedSentenceBoundary(before: string, delta: string): boolean {
-  if (!delta) return false
-  let combined = before + delta
-  // Animate at paragraph breaks or end-of-sentence followed by space/newline.
-  if (/\n/.test(delta)) return true
-  let from = Math.max(0, before.length - 2)
-  let window = combined.slice(from)
-  return /[.!?][\s]/.test(window)
-}

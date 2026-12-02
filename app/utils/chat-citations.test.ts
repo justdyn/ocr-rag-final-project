@@ -5,7 +5,6 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
-  crossedSentenceBoundary,
   citationFileLabel,
   segmentCitedContent,
   sourceByCitationId,
@@ -67,14 +66,6 @@ describe('segmentCitedContent', () => {
       { type: 'text', value: ' unknown' },
     ])
     assert.equal(sourceByCitationId([], 9), undefined)
-  })
-})
-
-describe('crossedSentenceBoundary', () => {
-  it('detects sentence end across delta boundary', () => {
-    assert.equal(crossedSentenceBoundary('Hello', '. World'), true)
-    assert.equal(crossedSentenceBoundary('Hello', ' world'), false)
-    assert.equal(crossedSentenceBoundary('Line', '\nmore'), true)
   })
 })
 

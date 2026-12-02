@@ -3,7 +3,6 @@
  * utils/ owns pure/stream logic; no imports from app/actions or remix/component/server.
  */
 import { routes } from '../routes.ts'
-import { crossedSentenceBoundary } from './chat-citations.ts'
 import type {
   ChatMessage,
   ChatSource,
@@ -67,7 +66,6 @@ export type ChatStreamMutableState = {
   /** LLM title from SSE `title` frame (null until emitted). */
   conversationTitle: string | null
   streamError: ChatStreamError | null
-  animateLocalIds: Set<string>
 }
 
 export function applyChatSseFrame(
@@ -107,12 +105,7 @@ export function applyChatSseFrame(
     let payload = data as { delta?: string }
     let delta = typeof payload.delta === 'string' ? payload.delta : ''
     if (!delta) return
-    let before = current.content
-    let nextContent = before + delta
-    if (crossedSentenceBoundary(before, delta)) {
-      state.animateLocalIds.add(current.localId)
-    }
-    state.messages[assistantIndex] = { ...current, content: nextContent }
+    state.messages[assistantIndex] = { ...current, content: current.content + delta }
     return
   }
 
@@ -228,25 +221,37 @@ export async function runKnowledgeChatStream(params: {
   let buffer = ''
   let assistantIndex = state.messages.findIndex((m) => m.localId === assistantLocalId)
 
-  while (true) {
-    let { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    let { frames, rest } = consumeSseBuffer(buffer)
-    buffer = rest
-
-    for (let frame of frames) {
-      applyChatSseFrame(frame.event, frame.data, state, assistantIndex)
-      assistantIndex = state.messages.findIndex((m) => m.localId === assistantLocalId)
-    }
-    onUpdate()
+  let paintFrame: number | undefined
+  function publish() {
+    if (paintFrame !== undefined) cancelAnimationFrame(paintFrame)
+    paintFrame = undefined
+    if (!signal?.aborted) onUpdate()
   }
 
-  if (buffer.trim()) {
-    let { frames } = consumeSseBuffer(buffer + '\n\n')
-    for (let frame of frames) {
-      applyChatSseFrame(frame.event, frame.data, state, assistantIndex)
+  function applyFrames(frames: ReturnType<typeof consumeSseBuffer>['frames']) {
+    for (let frame of frames) applyChatSseFrame(frame.event, frame.data, state, assistantIndex)
+    if (!frames.length) return
+    if (frames.some((frame) => frame.event !== 'token') || typeof requestAnimationFrame === 'undefined') {
+      publish()
+    } else {
+      paintFrame ??= requestAnimationFrame(publish)
     }
+  }
+
+  try {
+    while (true) {
+      let { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let { frames, rest } = consumeSseBuffer(buffer)
+      buffer = rest
+      applyFrames(frames)
+    }
+    buffer += decoder.decode()
+    if (buffer.trim()) applyFrames(consumeSseBuffer(buffer + '\n\n').frames)
+  } finally {
+    if (paintFrame !== undefined) publish()
+    reader.releaseLock()
   }
 }
 

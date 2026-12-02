@@ -72,7 +72,7 @@ function ruleFor(el: Element | null): string {
 }
 
 function renderMessage(message: ChatMessage) {
-  return render(<ChatMessageBubble message={message} />)
+  return render(<ChatMessageBubble message={message} streaming={message.role === 'assistant' && !message.content} />)
 }
 
 let baseSource = {

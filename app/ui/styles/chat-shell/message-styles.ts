@@ -37,8 +37,9 @@ export const assistantRowStyle = css({
 export const assistantProseStyle = css({
   // Markdown blocks own their spacing/whitespace (md* styles below); the
   // container only sets type color/size so user-content escaping stays safe.
-  fontSize: '15px',
-  lineHeight: '26px',
+  fontSize: '1rem',
+  lineHeight: 1.6,
+  minHeight: '1.6em',
   color: 'var(--home-fg)',
 })
 
@@ -137,36 +138,38 @@ export const messageMetaExcerptStyle = css({
  */
 
 export const mdParagraphStyle = css({
-  margin: '0 0 12px',
+  margin: '0 0 0.85em',
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
 })
 
 export const mdHeadingStyle = css({
   margin: '20px 0 8px',
-  fontSize: '16px',
-  lineHeight: '24px',
-  fontWeight: 600,
+  fontSize: '1.2em',
+  lineHeight: 1.3,
+  fontWeight: 650,
 })
 
 export const mdSubHeadingStyle = css({
   margin: '16px 0 6px',
-  fontSize: '15px',
-  lineHeight: '22px',
-  fontWeight: 600,
+  fontSize: '1.05em',
+  lineHeight: 1.35,
+  fontWeight: 650,
 })
 
 export const mdListStyle = css({
-  margin: '0 0 12px',
-  paddingInlineStart: '24px',
+  margin: '0 0 0.85em',
+  paddingInlineStart: '1.5em',
+  listStyle: 'revert',
 })
 
 export const mdListItemStyle = css({
-  margin: '0 0 4px',
+  marginBlock: '0.2em',
+  '& > :last-child': { marginBlockEnd: 0 },
 })
 
 export const mdCodeBlockStyle = css({
-  margin: '0 0 12px',
+  margin: '0 0 0.85em',
   padding: '12px 14px',
   background: 'var(--home-surface)',
   border: '1px solid var(--home-border)',
@@ -187,39 +190,42 @@ export const mdInlineCodeStyle = css({
 })
 
 export const mdBlockquoteStyle = css({
-  margin: '0 0 12px',
+  margin: '0 0 0.85em',
   padding: '2px 0 2px 12px',
-  borderLeft: '2px solid var(--home-border-strong)',
-  color: 'var(--home-muted)',
+  borderInlineStart: '2px solid var(--home-border-strong)',
+  color: 'var(--home-subtle)',
 })
 
 export const mdTableWrapStyle = css({
-  margin: '0 0 12px',
+  margin: '0 0 0.85em',
   overflowX: 'auto',
 })
 
 export const mdTableStyle = css({
+  width: '100%',
   borderCollapse: 'collapse',
   fontSize: '14px',
   lineHeight: '20px',
 })
 
 export const mdThStyle = css({
+  background: 'var(--home-surface)',
   border: '1px solid var(--home-border-strong)',
   padding: '6px 10px',
-  textAlign: 'left',
+  textAlign: 'start',
   fontWeight: 600,
 })
 
 export const mdTdStyle = css({
   border: '1px solid var(--home-border)',
   padding: '6px 10px',
-  textAlign: 'left',
+  textAlign: 'start',
 })
 
 export const mdLinkStyle = css({
   color: 'inherit',
   textDecoration: 'underline',
+  textUnderlineOffset: '0.15em',
 })
 
 export const mdHrStyle = css({

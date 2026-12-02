@@ -37,3 +37,25 @@ html:has([data-attachment-preview]:popover-open) {
     transform: rotate(270deg);
   }
 }
+
+/* The controls keep the same finish while scroll position adjusts the dock backdrop. */
+@media (forced-colors: none) {
+  [data-composer-dock][data-empty="false"] .chat-scroll-glass {
+    --chat-glass-fill: rgb(255 255 255 / .86);
+    background-image: linear-gradient(165deg, rgb(250 252 255 / .85), rgb(222 231 244 / .68));
+    --chat-glass-shadow:
+      inset 0 1px 0 rgb(255 255 255 / .95),
+      0 0 0 1px rgb(37 53 80 / .10),
+      0 4px 14px rgb(37 53 80 / .12);
+
+    @media (prefers-reduced-transparency: reduce) {
+      --chat-glass-fill: var(--home-bg);
+      --chat-glass-shadow: 0 0 transparent;
+      background-image: none;
+    }
+  }
+}
+
+.assistant-response > :first-child { margin-block-start: 0; }
+.assistant-response > :last-child { margin-block-end: 0; }
+.assistant-response-actions { @apply mt-2 flex min-h-8 items-center gap-2; }
