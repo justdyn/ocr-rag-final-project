@@ -5,9 +5,8 @@
  */
 import { on, ref, type Handle } from 'remix/component'
 
-import { SHELL_LUCIDE_ICON } from '../../utils/chat-shell-icons.ts'
 import type { AttachmentPreview } from '../../utils/composer-attachments.ts'
-import { LucideIcon } from './lucide-icon.tsx'
+import { Icon } from '../icons.tsx'
 import {
   composerPreviewBackdropStyle,
   composerPreviewBodyStyle,
@@ -80,7 +79,7 @@ export function ComposerAttachmentPreview(handle: Handle<ComposerAttachmentPrevi
                 aria-label="Close preview"
                 mix={[composerPreviewCloseStyle, on('click', hide)]}
               >
-                <LucideIcon icon={SHELL_LUCIDE_ICON.remove} size={14} strokeWidth={2.25} />
+                <Icon name="X" size={14} />
               </button>
             </div>
             <div mix={composerPreviewBodyStyle}>

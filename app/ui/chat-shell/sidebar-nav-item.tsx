@@ -5,9 +5,17 @@ import {
   sidebarItemLabelStyle,
   sidebarItemStyle,
 } from '../styles/chat-shell/sidebar-styles.ts'
-import type { ShellNavItem } from '../../utils/chat-shell-nav.ts'
 import { dispatchNewChat } from '../../utils/new-chat.ts'
-import { LucideIcon } from './lucide-icon.tsx'
+import { Icon, type IconName } from '../icons.tsx'
+
+export interface ShellNavItem {
+  href: string
+  icon: IconName
+  label: string
+  active?: boolean
+  /** Intercept same-path clicks so setup-scope chat state can reset. */
+  resetChatOnSamePath?: boolean
+}
 
 export function SidebarNavItem(handle: Handle<ShellNavItem>) {
   return () => {
@@ -34,7 +42,7 @@ export function SidebarNavItem(handle: Handle<ShellNavItem>) {
             : undefined,
         ]}
       >
-        <LucideIcon icon={icon} size={18} strokeWidth={2} />
+        <Icon name={icon} size={18} />
         <span data-sidebar-label="" mix={sidebarItemLabelStyle}>
           {label}
         </span>

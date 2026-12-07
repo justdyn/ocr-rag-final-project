@@ -8,9 +8,9 @@ import { on, ref, type Handle } from 'remix/component'
 
 import { routes } from '../routes.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import { SHELL_LUCIDE_ICON } from '../utils/chat-shell-icons.ts'
 import { animateMenuFade } from '../utils/motion.ts'
 import { debounce } from '../utils/debounce.ts'
+import { lockScroll, restoreFocus, trapTab } from '../utils/modal-focus.ts'
 import {
   settingsModalOverlayStyle,
   settingsModalStyle,
@@ -27,7 +27,7 @@ import {
   settingsModalContentStyle,
   settingsModalInputHintStyle,
 } from './styles/chat-shell/sidebar-styles.ts'
-import { LucideIcon } from './chat-shell/lucide-icon.tsx'
+import { Icon } from './icons.tsx'
 import { AccountPane } from './settings-account-pane.tsx'
 import { PasswordPane } from './settings-password-pane.tsx'
 import { LlmPane, type LlmConfigFormState } from './settings-llm-pane.tsx'
@@ -53,18 +53,18 @@ type ActivePane = 'account' | 'password' | 'llm'
 type NavItem = {
   id: ActivePane
   label: string
-  icon: 'profile' | 'key' | 'sparkles'
+  icon: 'User' | 'Key' | 'Sparkles'
   synonyms: string[]
   adminOnly?: boolean
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'account', label: 'Account', icon: 'profile', synonyms: ['profile', 'email', 'name'] },
-  { id: 'password', label: 'Password', icon: 'key', synonyms: ['pass', 'security'] },
+  { id: 'account', label: 'Account', icon: 'User', synonyms: ['profile', 'email', 'name'] },
+  { id: 'password', label: 'Password', icon: 'Key', synonyms: ['pass', 'security'] },
   {
     id: 'llm',
     label: 'LLM / API',
-    icon: 'sparkles',
+    icon: 'Sparkles',
     synonyms: ['api', 'key', 'model', 'endpoint', 'openai'],
     adminOnly: true,
   },
@@ -102,7 +102,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
   }
   let modalEl: HTMLElement | null = null
   let overlayEl: HTMLElement | null = null
-  let focusableEls: HTMLElement[] = []
   let lastFocused: HTMLElement | null = null
   // Local search filter
   let searchValue = ''
@@ -129,7 +128,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
       activePane = items[0].id
     }
     handle.update()
-    handle.queueTask(updateFocusable)
   }
 
   let searchDebounce = debounce((query: string) => {
@@ -143,32 +141,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
     searchValue = (event.target as HTMLInputElement).value
     searchDebounce(searchValue)
     handle.update()
-  }
-
-  // Focus trap + Escape handled in keydown
-  function trapFocus(event: KeyboardEvent) {
-    if (event.key !== 'Tab' || focusableEls.length === 0) return
-    let first = focusableEls[0]
-    let last = focusableEls[focusableEls.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
-
-  function updateFocusable() {
-    if (!modalEl) return
-    let nodes = modalEl.querySelectorAll<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-    )
-    focusableEls = Array.from(nodes).filter(
-      (el): el is HTMLElement =>
-        !(el as HTMLButtonElement | HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).disabled &&
-        el.offsetParent !== null,
-    )
   }
 
   function applyLlmResponse(data: LlmConfigResponse) {
@@ -193,7 +165,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
     } finally {
       llmConfig.saving = false
       handle.update()
-      handle.queueTask(updateFocusable)
     }
   }
 
@@ -297,7 +268,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
     } finally {
       passwordForm.saving = false
       handle.update()
-      handle.queueTask(updateFocusable)
     }
   }
 
@@ -314,13 +284,11 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
 
   // Setup: focus trap, body scroll lock, load admin config if admin
   if (typeof window !== 'undefined') {
+    let releaseScroll = () => {}
     handle.queueTask(() => {
       lastFocused = document.activeElement as HTMLElement
-      document.body.style.overflow = 'hidden'
-      if (modalEl) {
-        modalEl.focus()
-        updateFocusable()
-      }
+      releaseScroll = lockScroll()
+      modalEl?.focus()
       // Set overlay data-open for visibility/interaction
       if (overlayEl) {
         overlayEl.setAttribute('data-open', 'true')
@@ -332,7 +300,7 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
         closeModal()
         return
       }
-      trapFocus(event)
+      if (modalEl) trapTab(event, modalEl)
     }
 
     window.addEventListener('keydown', onKeyDown)
@@ -344,8 +312,8 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
 
     handle.signal.addEventListener('abort', () => {
       window.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = ''
-      lastFocused?.focus()
+      releaseScroll()
+      restoreFocus(lastFocused)
     })
   }
 
@@ -392,10 +360,10 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
                 aria-label="Close settings"
                 mix={[settingsModalCloseStyle, on('click', closeModal)]}
               >
-                <LucideIcon icon={SHELL_LUCIDE_ICON.close} size={20} strokeWidth={1.75} />
+                <Icon name="X" size={20} />
               </button>
               <div mix={settingsModalSearchStyle}>
-                <LucideIcon icon={SHELL_LUCIDE_ICON.search} size={16} strokeWidth={1.75} />
+                <Icon name="Search" size={16} />
                 <label htmlFor="settings-search" mix={settingsModalSrOnlyStyle}>
                   Search settings
                 </label>
@@ -422,11 +390,10 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
                       on('click', () => {
                         activePane = item.id
                         handle.update()
-                        handle.queueTask(updateFocusable)
                       }),
                     ]}
                   >
-                    <LucideIcon icon={SHELL_LUCIDE_ICON[item.icon]} size={18} strokeWidth={1.75} />
+                    <Icon name={item.icon} size={18} />
                     {item.label}
                   </button>
                 ))}

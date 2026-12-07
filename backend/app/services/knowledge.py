@@ -16,6 +16,8 @@ from sqlalchemy.orm import selectinload
 
 from app.models.file import File
 from app.models.knowledge import Knowledge, KnowledgeFile
+from app.models.spj_draft import SpjDraft
+from app.services.spj_outputs import purge_outputs, remove_output_dirs
 from app.schemas.knowledge import (
     KnowledgeFileMember,
     KnowledgeListItem,
@@ -195,8 +197,12 @@ async def delete_knowledge(
     if kb is None:
         return False
     invalidate_knowledge_scope(knowledge_id)
+    # SQLite FKs are not enforced: drop SPJ outputs explicitly, then their files after the commit.
+    draft_ids = list(await db.scalars(select(SpjDraft.id).where(SpjDraft.knowledge_id == knowledge_id)))
+    purged = await purge_outputs(db, draft_ids)
     await db.delete(kb)  # cascades to knowledge_file via ORM relationship
     await db.commit()
+    remove_output_dirs(purged)
     return True
 
 

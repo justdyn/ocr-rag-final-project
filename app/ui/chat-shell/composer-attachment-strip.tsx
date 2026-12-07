@@ -5,12 +5,11 @@
  */
 import { on, type Handle } from 'remix/component'
 
-import { SHELL_LUCIDE_ICON } from '../../utils/chat-shell-icons.ts'
 import {
   isActiveAttachmentStatus,
   type ComposerAttachment,
 } from '../../utils/composer-attachments.ts'
-import { LucideIcon } from './lucide-icon.tsx'
+import { Icon } from '../icons.tsx'
 import { CircularProgress } from './circular-progress.tsx'
 import {
   composerAttachStripStyle,
@@ -82,7 +81,7 @@ export function ComposerAttachmentStrip(handle: Handle<ComposerAttachmentStripPr
                   <img src={row.previewUrl} alt="" mix={composerThumbImgStyle} />
                 ) : (
                   <span mix={composerThumbIconWrapStyle} aria-hidden="true">
-                    <LucideIcon icon={SHELL_LUCIDE_ICON.file} size={22} strokeWidth={1.75} />
+                    <Icon name="FileDocument" size={22} />
                   </span>
                 )}
               </button>
@@ -112,7 +111,7 @@ export function ComposerAttachmentStrip(handle: Handle<ComposerAttachmentStripPr
                   }),
                 ]}
               >
-                <LucideIcon icon={SHELL_LUCIDE_ICON.remove} size={12} strokeWidth={2.25} />
+                <Icon name="X" size={12} />
               </button>
             </li>
           )

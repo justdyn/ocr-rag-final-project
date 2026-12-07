@@ -9,7 +9,7 @@
  */
 import { clientEntry, css, on, type Handle } from 'remix/component'
 
-import { ArrowRightCircle } from './arrow-right-circle.tsx'
+import { Icon } from '../../ui/icons.tsx'
 import { Marquee } from './marquee.tsx'
 import { nextSlideIndex, SlideShow, SLIDE_SHOW_IMAGES } from './slide-show.tsx'
 
@@ -97,7 +97,9 @@ export const Onboarding = clientEntry(
               })}
               className="rounded-full bg-white/5 p-1 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
             >
-              <ArrowRightCircle className="size-6" />
+              <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-current">
+                <Icon name="ArrowRight" size={14} />
+              </span>
             </button>
             <div className="mt-1.5 text-base font-medium">Get started</div>
           </div>

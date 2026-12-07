@@ -4,14 +4,13 @@
 import { on, ref, type Handle } from 'remix/component'
 
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import { SHELL_LUCIDE_ICON } from '../utils/chat-shell-icons.ts'
 import {
   dockControlsStyle,
   generatingDotStyle,
   generatingIndicatorStyle,
   scrollFabStyle,
 } from './styles/chat-shell/main-styles.ts'
-import { LucideIcon } from './chat-shell/lucide-icon.tsx'
+import { Icon } from './icons.tsx'
 
 export interface ChatDockControlsProps {
   showScrollFab: boolean
@@ -39,6 +38,7 @@ export function ChatDockControls(handle: Handle<ChatDockControlsProps>) {
       <div mix={dockControlsStyle} data-empty={empty ? 'true' : 'false'}>
         <button
           type="button"
+          class="chat-scroll-glass"
           mix={[
             scrollFabStyle,
             ref((node) => {
@@ -51,7 +51,7 @@ export function ChatDockControls(handle: Handle<ChatDockControlsProps>) {
           aria-hidden={showScrollFab ? undefined : 'true'}
           tabindex={showScrollFab ? 0 : -1}
         >
-          <LucideIcon icon={SHELL_LUCIDE_ICON.scrollBottom} size={18} strokeWidth={2} />
+          <Icon name="ArrowDown" size={18} />
         </button>
         <div
           mix={[

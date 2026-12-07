@@ -7,6 +7,7 @@
 | Skema keluaran | Sepuluh percobaan parser SPJ. Acuan nominal desimal dikoreksi setelah memeriksa aturan pembulatan. [Catatan instruksi](../instruksi/CATATAN.md) |
 | Grounding | Delapan dokumen sintetis diperiksa lewat ekstraksi backend. OCR menggabungkan spasi pada judul B.png. [Laporan evaluasi](../laporan-evaluasi.md) |
 | Tool calling | Gateway cloud memanggil tiga tool pada tugas verifikasi SPJ. [Jejak agent](../instruksi/jejak-agent.md) |
+| Workflow vs agen | Prediksi, enam variasi, uji batas, dan tindak lanjut dengan bukti gateway. [Catatan proses Minggu 10](minggu-10.md) |
 | Guardrails CLI | Gateway tiruan memverifikasi batas enam panggilan dan bahwa penolakan konfirmasi tidak membuat berkas. [Uji CLI](../../backend/tests/test_course_agent_cli.py) |
 
 Bagian ini mencatat pekerjaan penyusunan portofolio. Tanggal, hasil kuis dan umpan balik rekan selama perkuliahan mengikuti bukti yang dimiliki peserta.

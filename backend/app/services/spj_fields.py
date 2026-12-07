@@ -33,6 +33,58 @@ def _line_confidence(qty_x_price: bool) -> float:
     return 0.8 if qty_x_price else 0.6
 
 
+_MONTHS = ("januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus",
+           "september", "oktober", "november", "desember")
+_MONTH_ALIASES = {  # Indonesian full + 3-letter forms; English variants that differ
+    **{m[:3]: i for i, m in enumerate(_MONTHS, 1)}, **{m: i for i, m in enumerate(_MONTHS, 1)},
+    "mar": 3, "may": 5, "jun": 6, "jul": 7, "aug": 8, "agu": 8, "agt": 8, "oct": 10, "okt": 10,
+    "dec": 12, "des": 12, "pebruari": 2, "nopember": 11,
+}
+_DATE_NUMERIC = re.compile(r"\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4}|\d{2})\b")
+_DATE_ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_DATE_WORDS = re.compile(r"\b(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b")
+_VENDOR_PREFIX = re.compile(
+    r"^(toko|tb|ud|cv|pt|cafe|kafe|apotek|warung|rm|depot|percetakan|fotocopy|foto copy|bakery|"
+    r"minimarket|supermarket|swalayan)\b[\s.:]*\S", re.IGNORECASE,
+)
+
+
+def _valid_date(day: int, month: int, year: int) -> str | None:
+    from datetime import date
+
+    try:
+        date(year, month, day)
+    except ValueError:
+        return None
+    return f"{day} {_MONTHS[month - 1].capitalize()} {year}"
+
+
+def extract_receipt_date(text: str) -> str | None:
+    """First valid receipt date as 'D Bulan YYYY'; None when absent (never a guess).
+
+    shortcut: numeric dates are read day-first (Indonesian); upgrade if US-format notas appear."""
+    candidates: list[tuple[int, str | None]] = []
+    for m in _DATE_ISO.finditer(text):
+        candidates.append((m.start(), _valid_date(int(m[3]), int(m[2]), int(m[1]))))
+    for m in _DATE_NUMERIC.finditer(text):
+        year = int(m[3]) + (2000 if len(m[3]) == 2 else 0)
+        candidates.append((m.start(), _valid_date(int(m[1]), int(m[2]), year)))
+    for m in _DATE_WORDS.finditer(text):
+        month = _MONTH_ALIASES.get(m[2].lower())
+        candidates.append((m.start(), _valid_date(int(m[1]), month, int(m[3])) if month else None))
+    return next((value for _, value in sorted(candidates, key=lambda c: c[0]) if value), None)
+
+
+def extract_vendor(text: str) -> str | None:
+    """Shop name from the receipt header: first of the top lines starting with a shop keyword.
+
+    shortcut: keyword-prefixed names only (Toko/UD/CV/PT...); brand-only headers return None."""
+    for line in [l.strip() for l in text.splitlines() if l.strip()][:6]:
+        if _VENDOR_PREFIX.match(line) and not _ANY_AMOUNT.fullmatch(line):
+            return re.sub(r"\s+", " ", line)
+    return None
+
+
 def extract_fields(
     text: str,
     *,
@@ -74,8 +126,8 @@ def extract_fields(
 
     confidence = round(sum(l["confidence"] for l in lines) / len(lines), 4) if lines else 0
     return {
-        "vendor": None,  # reserved for later phases
-        "date": None,
+        "vendor": extract_vendor(text),
+        "date": extract_receipt_date(text),
         "currency": "IDR",
         "lines": lines,
         "document_total_stored": None,

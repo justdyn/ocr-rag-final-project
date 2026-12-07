@@ -7,18 +7,17 @@ export const mainStyle = css({
   flexDirection: 'column',
   flex: '1 1 auto',
   minWidth: 0,
-  // Anchor for in-thread absolute composer dock (glass over thread).
   position: 'relative',
   // No horizontal padding here — the thread scroller must be full-bleed so the
   // scrollbar sits on the main-panel right edge (ChatGPT pattern), not beside
   // the max-width message column. Padding lives on the centered inner column.
   overflow: 'hidden',
-  // Picker open: header stacks above the dock (dock is sibling z-index 3) and
+  // Picker open: header stacks above the dock (dock is z-index 3) and
   // the composer is hidden so soft-keyboard search cannot collide with the list.
   '&[data-model-picker-open="true"] > header': {
     zIndex: 5,
   },
-  '&[data-model-picker-open="true"] > [data-composer-dock]': {
+  '&[data-model-picker-open="true"] [data-composer-dock]': {
     visibility: 'hidden',
     pointerEvents: 'none',
   },
@@ -269,30 +268,21 @@ export const mainContentStyle = css({
   padding: '0 15px',
 })
 
-/**
- * Full-bleed chat scroller — owns overflow across the entire main panel so the
- * scrollbar sits on the right edge; message column stays centered inside.
- * data-empty="true": stop growing and auto-margin above only — the matching
- * margin-bottom:auto lives on the dock (composerDockStyle) so hero and composer
- * stay adjacent and the pair is centered (ChatGPT empty home); in-thread the
- * region fills the panel and pins the dock to the bottom.
- */
+/** Full-height native scrollport shared by the thread and composer. */
 export const chatScrollRegionStyle = css({
+  display: 'flex',
+  flexDirection: 'column',
   flex: '1 1 auto',
   minHeight: 0,
   width: '100%',
   overflowY: 'auto',
-  // Clear the overlay chips at rest (header is absolute when glassChrome);
-  // also keeps empty-mode hero+composer centering identical to the in-flow
-  // header it replaced. Content scrolls under the transparent bar.
   paddingTop: '52px',
-  // Clear the absolute in-thread dock so the last bubbles stay readable.
   '&[data-empty="false"]': {
-    // Dock stack ≈ gradient pad (28) + controls (44) + pill (54) + dock pad (20).
-    paddingBottom: '162px',
+    rowGap: '24px',
+    '& > :first-child': { flex: '1 0 auto' },
   },
-  '&[data-empty="true"]': {
-    flex: '0 1 auto',
+  '&[data-empty="true"] > :first-child': {
+    flexShrink: 0,
     marginTop: 'auto',
   },
 })
@@ -308,8 +298,7 @@ export const chatColumnStyle = css({
 /**
  * Composer + controls + legal footer — always mounted.
  * Empty: in-flow with bottom auto-margin (pairs with region top auto-margin).
- * In-thread: absolute over the scroller so glass can refract message content
- * (not viewport `position: fixed` — see prd-chat-viewport).
+ * In-thread: sticky inside the scrollport so its native scrollbar stays full-height.
  */
 export const composerDockStyle = css({
   flexShrink: 0,
@@ -318,18 +307,23 @@ export const composerDockStyle = css({
   padding: '0 0 20px',
   zIndex: 3,
   '&[data-empty="false"]': {
-    position: 'absolute',
-    left: 0,
-    right: 0,
+    position: 'sticky',
     bottom: 0,
-    marginBottom: 0,
-    // Glass isolation (CV-6): px stops, fully opaque at 72px = the pill top
-    // (28px pad + 44px controls, height-independent). Above that, a soft fade;
-    // below it, the pill's backdrop-filter samples only this dock — never the
-    // moving scroller content — so the glass reads stable.
-    background:
-      'linear-gradient(180deg, rgba(255, 255, 255, 0) 0px, rgba(255, 255, 255, 0.6) 40px, rgba(255, 255, 255, 1) 72px)',
-    paddingTop: '28px',
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      insetBlock: '-24px 0',
+      insetInline: 0,
+      maxWidth: '768px',
+      marginInline: 'auto',
+      zIndex: -1,
+      background: [
+        'radial-gradient(ellipse at 50% 65%, rgb(219 229 243 / calc(.12 + var(--chat-dock-depth, 0) * .12)), transparent 60%)',
+        'linear-gradient(to bottom, transparent, rgb(255 255 255 / .12) 24px, rgb(255 255 255 / .86) 64px, var(--home-bg))',
+      ].join(', '),
+      maskImage: 'linear-gradient(to right, transparent, black 15px, black calc(100% - 15px), transparent)',
+      pointerEvents: 'none',
+    },
   },
   '&[data-empty="true"]': {
     marginBottom: 'auto',
@@ -360,12 +354,10 @@ export const scrollFabStyle = css({
   alignItems: 'center',
   justifyContent: 'center',
   borderRadius: '9999px',
-  background: 'rgba(255, 255, 255, 0.78)',
-  backdropFilter: 'blur(16px) saturate(160%)',
-  WebkitBackdropFilter: 'blur(16px) saturate(160%)',
+  backgroundColor: 'var(--chat-glass-fill, var(--home-bg))',
   color: 'var(--home-fg)',
   cursor: 'pointer',
-  boxShadow: '0 2px 12px rgba(0, 0, 0, 0.08)',
+  boxShadow: '0 2px 12px rgba(0, 0, 0, 0.08), var(--chat-glass-shadow, 0 0 transparent)',
   opacity: 0,
   transform: 'translateY(8px) scale(0.85)',
   pointerEvents: 'none',
@@ -378,16 +370,11 @@ export const scrollFabStyle = css({
     transform: 'none',
     pointerEvents: 'auto',
   },
-  '&:hover, &:focus-visible': {
-    background: 'rgba(255, 255, 255, 0.92)',
-    outline: 'none',
+  '&:hover': {
+    backgroundColor: 'color-mix(in srgb, var(--home-surface) 35%, var(--chat-glass-fill, var(--home-surface)))',
   },
+  '&:focus-visible': { outline: '2px solid var(--home-fg)', outlineOffset: '2px' },
   '&:active': { transform: 'scale(0.96)' },
-  '@media (prefers-reduced-transparency: reduce)': {
-    background: 'var(--home-bg)',
-    backdropFilter: 'none',
-    WebkitBackdropFilter: 'none',
-  },
 })
 
 export const generatingIndicatorStyle = css({
@@ -398,10 +385,8 @@ export const generatingIndicatorStyle = css({
   height: '28px',
   padding: '0 12px',
   borderRadius: '9999px',
-  background: 'rgba(255, 255, 255, 0.72)',
-  backdropFilter: 'blur(16px) saturate(160%)',
-  WebkitBackdropFilter: 'blur(16px) saturate(160%)',
-  border: '1px solid rgba(255, 255, 255, 0.45)',
+  background: 'var(--home-bg)',
+  border: '1px solid var(--home-border)',
   boxShadow: '0 1px 8px rgba(0, 0, 0, 0.06)',
   opacity: 0,
   pointerEvents: 'none',
@@ -409,11 +394,6 @@ export const generatingIndicatorStyle = css({
   '&[data-visible="true"]': {
     opacity: 1,
     visibility: 'visible',
-  },
-  '@media (prefers-reduced-transparency: reduce)': {
-    background: 'var(--home-bg)',
-    backdropFilter: 'none',
-    WebkitBackdropFilter: 'none',
   },
 })
 

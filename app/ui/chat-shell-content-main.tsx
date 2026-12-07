@@ -4,7 +4,7 @@
  */
 import type { Handle, RemixNode } from 'remix/component'
 
-import type { ShellLucideIconKey } from '../utils/chat-shell-icons.ts'
+import type { IconName } from './icons.tsx'
 import { ChatShellContentHeader } from './chat-shell-content-header.tsx'
 import {
   contentPanelCenterStyle,
@@ -19,7 +19,7 @@ export type ChatShellContentMainProps = {
   children?: RemixNode
   trailingActionHref?: string | null
   trailingActionLabel?: string | null
-  trailingActionIcon?: ShellLucideIconKey | null
+  trailingActionIcon?: IconName | null
   /** Profile view: fill scroller and center children. Default start (top). */
   contentAlign?: 'start' | 'center'
 }

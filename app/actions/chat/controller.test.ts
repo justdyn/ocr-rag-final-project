@@ -164,7 +164,7 @@ describe('GET /chat/:conversationId', () => {
     const importMap = html.match(/<script\b[^>]*type="importmap"[^>]*>([^<]*)<\/script>/)?.[1]
     assert.ok(importMap, 'expected a browser import map')
     assert.match(importMap, /"lenis"\s*:\s*"\/assets\//)
-    assert.match(importMap, /"lucide"\s*:\s*"\/assets\//)
+    assert.doesNotMatch(importMap, /"(?:lucide|@openai\/apps-sdk-ui|react(?:-dom)?)(?:\/[^"]*)?"\s*:/)
   })
 
   it('returns 404 when the conversation is missing', async () => {

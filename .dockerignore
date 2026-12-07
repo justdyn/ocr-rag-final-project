@@ -1,0 +1,21 @@
+# Only the Remix app goes into the frontend image
+.git
+.github
+.docs
+.claude
+.cursor
+.agents
+backend
+docs
+e2e
+tmp
+scripts
+graphify-out
+playwright-report
+test-results
+node_modules
+public/tailwind.css
+**/*.test.ts
+**/*.test.tsx
+*.md
+.env*

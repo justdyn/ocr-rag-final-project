@@ -77,6 +77,7 @@ describe('chat-shell-composer component', () => {
       resetGeneration: 0,
       onSend: () => {},
       onScopeReady: () => {},
+      onSpjDraftOpen: () => {},
     }
   }
 
@@ -129,19 +130,24 @@ describe('chat-shell-composer component', () => {
 
   it('POST create draft on click, fetch called with correct args on 200', async () => {
     fetchCalls = []
+    let openedDraft = { id: '' }
+    let openedFrom: HTMLButtonElement | undefined
     const expectedUrl = routes.spj.open.href({ conversationId: 'chat-1' })
 
     mockFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       fetchCalls.push({ url: String(input), init })
       let url = String(input)
       if (url === expectedUrl && init?.method === 'POST' && init?.credentials === 'same-origin') {
-        return Response.json({ id: 'draft-1' })
+        return Response.json({ id: 'draft-1', fields: {}, knowledge_id: 'kb-1', document_total_computed: 0, confirmed: false })
       }
       return new Response('', { status: 404 })
     }
     globalThis.fetch = mockFetch
 
-    let view = render(<ChatShellComposer {...defaultProps()} />)
+    let view = render(<ChatShellComposer {...defaultProps()} onSpjDraftOpen={(draft, opener) => {
+      openedDraft = draft
+      openedFrom = opener
+    }} />)
     let root = view.$('[aria-label="Message composer"]')
     assert.ok(root)
 
@@ -163,6 +169,8 @@ describe('chat-shell-composer component', () => {
     assert.equal(fetchCalls[0].url, expectedUrl)
     assert.equal(fetchCalls[0].init?.method, 'POST')
     assert.equal(fetchCalls[0].init?.credentials, 'same-origin')
+    assert.equal(openedDraft.id, 'draft-1')
+    assert.equal(openedFrom, draftButton)
 
     view.cleanup()
   })

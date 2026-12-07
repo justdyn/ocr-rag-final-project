@@ -7,7 +7,6 @@ import type { RemixNode } from 'remix/component'
 import { on } from 'remix/component'
 import { routes } from '../../routes.ts'
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
-import { SHELL_LUCIDE_ICON } from '../../utils/chat-shell-icons.ts'
 import { userInitials } from '../../utils/user-initials.ts'
 import {
   accountAvatarStyle,
@@ -16,7 +15,7 @@ import {
   accountMenuLogoutFormStyle,
   accountNameStyle,
 } from '../styles/chat-shell/sidebar-styles.ts'
-import { LucideIcon } from './lucide-icon.tsx'
+import { Icon } from '../icons.tsx'
 
 export function accountDisplayName(name: string, email: string): string {
   return name.trim() || email.trim() || 'Account'
@@ -68,7 +67,7 @@ export function accountMenuBody(
         role="menuitem"
         mix={accountMenuItemStyle}
       >
-        <LucideIcon icon={SHELL_LUCIDE_ICON.profile} size={16} strokeWidth={1.75} />
+        <Icon name="User" size={16} />
         {SHELL_COPY.profile}
       </a>
 
@@ -81,7 +80,7 @@ export function accountMenuBody(
           on('click', onSettingsClick),
         ]}
       >
-        <LucideIcon icon={SHELL_LUCIDE_ICON.settings} size={16} strokeWidth={1.75} />
+        <Icon name="Settings" size={16} />
         {SHELL_COPY.settings}
       </button>
 
@@ -91,13 +90,13 @@ export function accountMenuBody(
         role="menuitem"
         mix={accountMenuItemStyle}
       >
-        <LucideIcon icon={SHELL_LUCIDE_ICON.help} size={16} strokeWidth={1.75} />
+        <Icon name="CircleQuestion" size={16} />
         {SHELL_COPY.help}
       </a>
 
       <form method="post" action={routes.logout.href()} mix={accountMenuLogoutFormStyle}>
         <button type="submit" role="menuitem" mix={accountMenuItemStyle}>
-          <LucideIcon icon={SHELL_LUCIDE_ICON.logOut} size={16} strokeWidth={1.75} />
+          <Icon name="Logout" size={16} />
           {SHELL_COPY.logOut}
         </button>
       </form>

@@ -4,7 +4,7 @@
  */
 import { clientEntry, type Handle, type SerializableProps } from 'remix/component'
 
-import type { ShellLucideIconKey } from '../utils/chat-shell-icons.ts'
+import type { IconName } from './icons.tsx'
 import { ShellMainHeader } from './chat-shell/main-header.tsx'
 
 export interface ChatShellContentHeaderProps extends SerializableProps {
@@ -14,7 +14,7 @@ export interface ChatShellContentHeaderProps extends SerializableProps {
   glassChrome?: boolean
   trailingActionHref?: string | null
   trailingActionLabel?: string | null
-  trailingActionIcon?: ShellLucideIconKey | null
+  trailingActionIcon?: IconName | null
 }
 
 export const ChatShellContentHeader = clientEntry(

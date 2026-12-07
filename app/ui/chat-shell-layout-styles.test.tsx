@@ -172,8 +172,6 @@ describe('chat shell — viewport-bound layout contract', () => {
   })
 
   it('empty stage clusters hero + composer dock; in-thread region still grows', () => {
-    // Region: in-thread grows; empty stops growing with a TOP auto-margin only —
-    // margin-bottom:auto here would push the dock away and reopen the gap.
     let regionView = render(<div mix={chatScrollRegionStyle} />)
     let region = regionView.$('div')
     assert.ok(region, 'region element exists')
@@ -183,21 +181,7 @@ describe('chat shell — viewport-bound layout contract', () => {
       /flex:\s*1 1 auto/,
       `in-thread: region grows, dock stays bottom, got: ${regionText}`,
     )
-    assert.match(
-      regionText,
-      /data-empty="true"[\s\S]*?flex:\s*0 1 auto/,
-      `empty: region stops growing so hero hugs the dock, got: ${regionText}`,
-    )
-    assert.match(
-      regionText,
-      /data-empty="true"[\s\S]*?margin-top:\s*auto/,
-      `empty: region auto-margin opens space above the hero, got: ${regionText}`,
-    )
-    assert.doesNotMatch(
-      regionText,
-      /data-empty="true"[\s\S]*?margin-bottom:\s*auto/,
-      `empty: region must NOT claim margin-bottom:auto (dock owns it), got: ${regionText}`,
-    )
+    assert.match(regionText, /data-empty="true"\] > :first-child[\s\S]*?margin-top:\s*auto/)
     regionView.cleanup()
 
     // Dock: empty carries the paired bottom auto-margin; base stays margin-free.
@@ -210,11 +194,7 @@ describe('chat shell — viewport-bound layout contract', () => {
       /data-empty="true"[\s\S]*?margin-bottom:\s*auto/,
       `empty: dock auto-margin centers the hero+dock cluster, got: ${dockText}`,
     )
-    assert.match(
-      dockText,
-      /data-empty="false"[\s\S]*?position:\s*absolute/,
-      `in-thread: dock overlays scroller for glass, got: ${dockText}`,
-    )
+    assert.match(dockText, /data-empty="false"\]\s*\{[^{}]*position:\s*sticky[^{}]*bottom:\s*0/)
     let dockBase = dockText.split('[data-empty')[0]
     assert.doesNotMatch(
       dockBase,
@@ -229,15 +209,15 @@ describe('chat shell — viewport-bound layout contract', () => {
     dockView.cleanup()
   })
 
-  it('in-thread scroll region reserves bottom padding for the absolute dock', () => {
+  it('in-thread scroll region reserves space for the short fade', () => {
     let regionView = render(<div mix={chatScrollRegionStyle} />)
     let region = regionView.$('div')
     assert.ok(region, 'region element exists')
     let regionText = joinedRuleText(region)
     assert.match(
       regionText,
-      /data-empty="false"[\s\S]*?padding-bottom:\s*162px/,
-      `in-thread: padding clears the footer-less dock stack, got: ${regionText}`,
+      /data-empty="false"[\s\S]*?row-gap:\s*24px/,
+      `in-thread: gap clears the fade, got: ${regionText}`,
     )
     regionView.cleanup()
   })
@@ -260,20 +240,22 @@ describe('chat shell — viewport-bound layout contract', () => {
     view.cleanup()
   })
 
-  it('in-thread dock underlay is fully opaque at the pill top (glass isolation)', () => {
+  it('in-thread dissolve spans the dock and feathers its sides', () => {
     let dockView = render(<div mix={composerDockStyle} />)
     let dock = dockView.$('div')
     assert.ok(dock, 'dock element exists')
     let dockText = joinedRuleText(dock)
-    assert.match(
-      dockText,
-      /data-empty="false"[\s\S]*?rgba\(255,\s*255,\s*255,\s*1\)\s*72px/,
-      `gradient must reach full opacity at the 72px pill top so blur never samples the scroller, got: ${dockText}`,
-    )
+    assert.match(dockText, /data-empty="false"\]\s*\{[^{}]*&::before/)
+    assert.doesNotMatch(dockText.split('::before')[0], /background:/)
+    assert.match(dockText, /inset-block:\s*-24px 0/)
+    assert.match(dockText, /background:\s*radial-gradient[\s\S]*linear-gradient/)
+    assert.match(dockText, /mask-image:\s*linear-gradient\(to right, transparent/)
+    assert.match(dockText, /max-width:\s*768px/)
+    assert.match(dockText, /pointer-events:\s*none/)
     dockView.cleanup()
   })
 
-  it('composer pill is stable frost — never samples the moving thread', async () => {
+  it('composer pill uses the glass fill with an opaque fallback', async () => {
     let { composerPillStyle } = await import('./styles/chat-shell/composer-styles.ts')
     let view = render(<div mix={composerPillStyle} />)
     let pill = view.$('div')
@@ -286,8 +268,8 @@ describe('chat shell — viewport-bound layout contract', () => {
     )
     assert.match(
       text,
-      /background:\s*rgba\(255,\s*255,\s*255,\s*0\.96\)/,
-      `pill fill is near-opaque stable frost, got: ${text}`,
+      /background-color:\s*var\(--chat-glass-fill,\s*var\(--home-bg\)\)/,
+      `pill falls back to the page surface, got: ${text}`,
     )
     view.cleanup()
   })

@@ -38,14 +38,21 @@ def apply_package_edits(fields: dict, body: dict) -> None:
         fields["evidence_notes"] = {
             file_id: _clean_text(value, error) for file_id, value in notes.items()
         }
-    fields.update(_clean_details(body.get("details", {})))
+    details = _clean_details(body.get("details", {}))
     existing_additional = fields.get("additional_spby", [])
     additional = body.get("additional_spby", existing_additional)
     if not isinstance(additional, list) or len(additional) > 49:
         raise HTTPException(status_code=422, detail="Invalid additional SPBY documents")
+    updates = [_clean_details(item) for item in additional]
+    if any("vendor" in document for document in [details, *updates]):
+        ocr_vendor = fields.setdefault("ocr_vendor", fields.get("vendor"))
+        for document in [details, *updates]:
+            if "vendor" in document and not document["vendor"]:
+                document["vendor"] = ocr_vendor or ""
+    fields.update(details)
     fields["additional_spby"] = [
-        {**(existing_additional[index] if index < len(existing_additional) else {}), **_clean_details(item)}
-        for index, item in enumerate(additional)
+        {**(existing_additional[index] if index < len(existing_additional) else {}), **item}
+        for index, item in enumerate(updates)
     ]
     for line in fields["lines"]:
         index = line.get("spby_index", 0)
@@ -79,7 +86,7 @@ def _clean_details(details: Any) -> dict:
     if not isinstance(details, dict):
         raise HTTPException(status_code=422, detail="Invalid SPBY details")
     cleaned = {}
-    for key in (*CELLS, "program", "activity"):
+    for key in (*CELLS, "program", "activity", "vendor"):
         if key not in details:
             continue
         cleaned[key] = _clean_text(details[key], f"Invalid {key}")

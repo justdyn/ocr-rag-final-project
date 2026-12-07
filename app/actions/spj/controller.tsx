@@ -2,6 +2,7 @@
 import { createController } from 'remix/router'
 
 import { FilesApiError } from '../../data/files.ts'
+import { getConversationMessages } from '../../data/chat.ts'
 import {
   confirmSpjDraft,
   createSpjDraft,
@@ -146,6 +147,10 @@ export default createController(routes.spj, {
         preferredKnowledgeId: draft.knowledge_id,
         hydrateChat: false,
       })
+      let messages = draft.conversation_id
+        ? (await getConversationMessages(auth, draft.conversation_id).catch(() => null)) ?? []
+        : []
+      let outputs = messages.flatMap((message) => message.spj_output ? [message.spj_output] : [])
 
       let initialDraft: SpjDraftSerializable = {
         id: draft.id,
@@ -167,7 +172,7 @@ export default createController(routes.spj, {
             ? routes.chat.show.href({ conversationId: draft.conversation_id })
             : routes.home.href()}
           trailingActionLabel="Close SPJ review"
-          trailingActionIcon="close"
+          trailingActionIcon="X"
           authenticated
           activeNav="chat"
           activeKnowledgeId={shell.activeKnowledgeId}
@@ -178,7 +183,7 @@ export default createController(routes.spj, {
           userRole={shell.userRole}
           userProfileImageUrl={shell.userProfileImageUrl}
         >
-          <SpjReviewPanel initialDraft={initialDraft} />
+          <SpjReviewPanel initialDraft={initialDraft} outputs={outputs} />
         </AppShellPage>,
       )
     },

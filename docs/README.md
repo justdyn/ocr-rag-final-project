@@ -13,6 +13,8 @@ Gunakan Node 24, Python 3.12.9 dan Tesseract. Siapkan konfigurasi lokal sesuai [
 - [Roles](roles.md) menjelaskan aktor dan batas akses.
 - [Rancangan akhir](rancangan-sistem.md) menjelaskan pilihan desain dan batas implementasi.
 - [Peta minggu 1–16](minggu-01-16.md) menunjukkan luaran dan bukti yang diperlukan.
+- [Lembar tema proyek](lembar-tema.md) memuat lingkup, ukuran keberhasilan dan kelayakan rujukan.
+- [Analisis workflow vs agen](analisis-workflow-vs-agen.md) membandingkan dua rancangan pemeriksaan SPJ.
 - [Bahan presentasi UTS dan UAS](presentasi.md) memuat susunan slide dan alur demo.
 - [Korpus sintetis SPJ](set-uji/korpus/README.md) menyediakan delapan PDF dan gambar untuk set uji.
 - [Prototipe agent CLI](agent-cli.md) menjalankan tool pencarian bukti, total rupiah, dan pemeriksaan lampiran.

@@ -46,7 +46,7 @@ function profilePage(shell: ChatShellServerContext, panel: RemixNode) {
       userProfileImageUrl={shell.userProfileImageUrl}
       trailingActionHref={routes.profile.edit.href()}
       trailingActionLabel="Edit"
-      trailingActionIcon="edit"
+      trailingActionIcon="Pencil"
       contentAlign="center"
     >
       {panel}

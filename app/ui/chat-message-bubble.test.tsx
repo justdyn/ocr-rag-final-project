@@ -56,6 +56,7 @@ globals.CSSStyleSheet = FakeCSSStyleSheet
 let { render } = await import('remix/component/test')
 let { ChatMessageBubble } = await import('./chat-message-bubble.tsx')
 import type { ChatAttachment, ChatMessage } from '../utils/chat-types.ts'
+import { messagesFromPersisted } from '../utils/chat-types.ts'
 
 function cssRuleText(): string[] {
   let sheets = (dom.document as unknown as { adoptedStyleSheets: { cssRules: { cssText: string }[] }[] })
@@ -72,7 +73,7 @@ function ruleFor(el: Element | null): string {
 }
 
 function renderMessage(message: ChatMessage) {
-  return render(<ChatMessageBubble message={message} />)
+  return render(<ChatMessageBubble message={message} streaming={message.role === 'assistant' && !message.content} />)
 }
 
 let baseSource = {
@@ -197,6 +198,28 @@ describe('ChatMessageBubble — assistant turn', () => {
     let sr = view.container.querySelector('.sr-only')
     assert.ok(sr, 'sr-only incomplete note present')
     assert.match(sr!.textContent ?? '', /incomplete/i)
+    view.cleanup()
+  })
+})
+
+describe('ChatMessageBubble — hydrated SPJ outputs', () => {
+  it('renders three accessible download cards from a persisted assistant message', () => {
+    let output = { id: 'out-1', version: 2, files: [
+      { kind: 'xlsx' as const, filename: 'SPBY-v2.xlsx', size: 120, href: '' },
+      { kind: 'docx' as const, filename: 'SPJ-v2.docx', size: 130, href: '' },
+      { kind: 'pdf' as const, filename: 'Draft-SPJ-v2.pdf', size: 140, href: '' },
+    ] }
+    let [message] = messagesFromPersisted([{
+      id: 'm1', conversation_id: 'c1', role: 'assistant', content: 'Draft SPJ v2 siap diunduh.',
+      sources: [], spj_output: output, created_at: 1,
+    }])
+    let view = renderMessage(message)
+    let links = view.container.querySelectorAll('a[download]')
+    assert.equal(links.length, 3)
+    assert.deepEqual(Array.from(links).map((link) => link.textContent?.includes('v2')), [true, true, true])
+    for (let filename of ['SPBY-v2.xlsx', 'SPJ-v2.docx', 'Draft-SPJ-v2.pdf']) {
+      assert.ok(Array.from(links).some((link) => link.getAttribute('aria-label') === `Unduh ${filename}`))
+    }
     view.cleanup()
   })
 })

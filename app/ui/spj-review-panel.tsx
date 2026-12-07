@@ -1,14 +1,23 @@
 import { clientEntry, css, on, ref, type Handle, type SerializableProps, type SerializableValue } from 'remix/component'
 import { animate } from 'framer-motion/dom'
-import { renderSpbyDocuments, spbyFields } from './spby-form.tsx'
+import { renderSpbyDocuments } from './spby-form.tsx'
+import { renderSpjReviewHeader } from './spj-review-header.tsx'
 import { SpjRevisionPanel } from './spj-revision-panel.tsx'
+import { SpjOutputHistory } from './spj-output-history.tsx'
 import { routes } from '../routes.ts'
 import {
-  attachSpjEvidence, matchPhotoRoles, spjDetailsFromFields, spjPackageFields,
-  type SpjDetails, type SpjEvidence, type SpjPhotoGroup, type SpjPhotoSlot,
+  attachSpjEvidence, spjDetailsFromFields, spjPackageFields, type SpjDetails,
 } from './spj-package-fields.tsx'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import { MAX_UPLOAD_BYTES } from '../utils/file-errors.ts'
+import type { SpjOutput } from '../utils/chat-types.ts'
+import { formatCurrency } from '../utils/format-currency.ts'
+import {
+  buildSavePayload, computeLocalTotal, findIncompleteSpby, findSpbyWithoutTransactions, isLineIncluded, withLineChange,
+} from '../utils/spj-form-state.ts'
+import {
+  matchPhotoRoles, photoFileError, withUploadedPhoto,
+  type SpjEvidence, type SpjPhotoGroup, type SpjPhotoSlot,
+} from '../utils/spj-photo-roles.ts'
 import {
   spjReviewRootStyle, spjReviewWorkspaceStyle,
   spjReviewHeaderStyle,
@@ -60,6 +69,7 @@ export interface SpjDraftSerializable extends SerializableProps {
 }
 export interface SpjReviewPanelProps extends SerializableProps {
   initialDraft: SpjDraftSerializable
+  outputs?: SpjOutput[]
 }
 const spjPdfPreviewStyle = css({
   width: '100%', height: 'min(68vh, 700px)', border: '1px solid var(--home-border)',
@@ -152,10 +162,10 @@ export const SpjReviewPanel = clientEntry(
           method: 'PATCH',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(patch ?? (isPackage
-            ? { lines, revision: draft.revision, details: editedDocuments[0], additional_spby: editedDocuments.slice(1),
-                evidence_ids: selected, evidence_roles: roles, photo_groups: groups, evidence_notes: draft.fields.evidence_notes }
-            : { lines })),
+          body: JSON.stringify(patch ?? buildSavePayload({
+            isPackage, lines, revision: draft.revision, documents: editedDocuments, selected, roles, groups,
+            notes: draft.fields.evidence_notes,
+          })),
           signal: handle.signal,
         })
         if (!res.ok) {
@@ -189,8 +199,8 @@ export const SpjReviewPanel = clientEntry(
       notice = null
       handle.update()
       try {
-        if (!/\.(png|jpe?g)$/i.test(file.name) || !file.size) throw new Error('Pilih foto PNG atau JPEG yang dapat dibuka.')
-        if (file.size > MAX_UPLOAD_BYTES) throw new Error('Pilih foto berukuran maksimal 25 MiB.')
+        const invalid = photoFileError(file)
+        if (invalid) throw new Error(invalid)
         const url = URL.createObjectURL(file)
         try {
           const image = new Image()
@@ -201,10 +211,7 @@ export const SpjReviewPanel = clientEntry(
         }
         const uploaded = await attachSpjEvidence(file, draft.knowledge_id)
         if (handle.signal.aborted) return
-        evidence = [...evidence, uploaded]
-        selected = [...selected, uploaded.id]
-        roles = { ...roles, [uploaded.id]: slot }
-        groups = groups.map((group, current) => current === index ? { ...group, [slot]: uploaded.id } : group)
+        ;({ evidence, selected, roles, groups } = withUploadedPhoto({ evidence, selected, roles, groups }, uploaded, index, slot))
         markEdited()
       } catch (error) {
         notice = error instanceof Error ? error.message : 'Unggah bukti gagal.'
@@ -214,15 +221,14 @@ export const SpjReviewPanel = clientEntry(
       }
     }
     async function previewPackage(url: string) {
-      const incomplete = draft.confirmed ? -1 : documents.findIndex((document) => spbyFields.some(([key]) => !document[key]?.trim()))
+      const incomplete = draft.confirmed ? -1 : findIncompleteSpby(documents)
       if (incomplete !== -1) {
         editingSpby = incomplete
         notice = 'Lengkapi data wajib SPBY sebelum membuat pratinjau.'
         handle.update()
         return
       }
-      const noTransactions = draft.confirmed ? -1 : documents.findIndex((_, index) =>
-        !draft.fields.lines.some((line) => (line.spby_index ?? 0) === index && isIncluded(line)))
+      const noTransactions = draft.confirmed ? -1 : findSpbyWithoutTransactions(documents, draft.fields.lines, isPackage, selected)
       if (noTransactions !== -1) {
         notice = `Tambahkan transaksi ke SPBY ${noTransactions + 1} sebelum membuat pratinjau.`
         handle.update()
@@ -252,29 +258,11 @@ export const SpjReviewPanel = clientEntry(
         if (!handle.signal.aborted) handle.update()
       }
     }
-    function formatCurrency(value: number, currency: string): string {
-      try {
-        return new Intl.NumberFormat('id-ID', {
-          style: 'currency',
-          currency,
-          minimumFractionDigits: 0,
-          maximumFractionDigits: 0,
-        }).format(value)
-      } catch {
-        return `${currency} ${value.toLocaleString('id-ID')}`
-      }
-    }
-    function computeLocalTotal(): number {
-      const lines = draft.fields?.lines ?? []
-      return lines.reduce((sum, line) =>
-        sum + (isIncluded(line) ? (line.qty || 0) * (line.unit_price || 0) : 0), 0)
-    }
     function isIncluded(line: SpjLineItem) {
-      return line.included !== false && (typeof line.file_id !== 'string' || !isPackage || selected.includes(line.file_id))
+      return isLineIncluded(line, isPackage, selected)
     }
     function updateLine(index: number, change: Pick<SpjLineItem, 'spby_index'>) {
-      const lines = draft.fields.lines.map((line, current) => index === current ? { ...line, ...change } as SpjLineItem : line)
-      draft.fields = { ...draft.fields, lines }
+      draft.fields = { ...draft.fields, lines: withLineChange(draft.fields.lines, index, change) }
       markEdited()
     }
     function renderSpby() {
@@ -401,7 +389,7 @@ export const SpjReviewPanel = clientEntry(
             <span>{SHELL_COPY.spjReviewTotalLabel}</span>
             <span mix={spjReviewTotalValueStyle}>
               {formatCurrency(
-                draft.confirmed ? draft.document_total_computed : computeLocalTotal(),
+                draft.confirmed ? draft.document_total_computed : computeLocalTotal(draft.fields?.lines ?? [], isPackage, selected),
                 draft.fields.currency
               )}
             </span>
@@ -432,57 +420,14 @@ export const SpjReviewPanel = clientEntry(
           ]}
           data-spj-review-panel=""
         >
-          <div mix={spjReviewHeaderStyle}>
-            <h1 mix={spjReviewTitleStyle}>Pratinjau paket</h1>
-            <div mix={spjReviewActionsStyle}>
-              {isEditing ? (
-                <button
-                  type="button"
-                  disabled={saving || confirming || previewing || uploading || editingSpby !== null || (isPackage && !dirty)}
-                  mix={[
-                    spjReviewConfirmStyle,
-                    on('click', () => {
-                      void handleSave()
-                    }),
-                  ]}
-                >
-                  {saving ? 'Saving…' : 'Save'}
-                </button>
-              ) : null}
-              {!draft.confirmed ? (
-                <button
-                  type="button"
-                  disabled={confirming || saving || previewing || uploading || editingSpby !== null || belowThreshold || (isPackage && (dirty || !previewed))}
-                  mix={[
-                    spjReviewConfirmStyle,
-                    on('click', () => {
-                      void handleConfirm()
-                    }),
-                  ]}
-                >
-                  {confirming ? 'Confirming…' : SHELL_COPY.spjReviewConfirm}
-                </button>
-              ) : null}
-              <a
-                href={isPackage ? `${exportUrl}?format=pdf` : exportUrl}
-                data-disabled={!draft.confirmed ? 'true' : 'false'}
-                aria-disabled={!draft.confirmed}
-                tabIndex={draft.confirmed ? undefined : -1}
-                mix={spjReviewDownloadStyle}
-              >
-                {isPackage ? 'Unduh PDF' : SHELL_COPY.spjReviewDownload}
-              </a>
-              {isPackage && draft.confirmed ? (
-                <a href={`${exportUrl}?format=zip`} mix={spjReviewDownloadStyle}>Unduh ZIP</a>
-              ) : null}
-              {isPackage ? (
-                <button type="button" disabled={dirty || saving || confirming || previewing || uploading || editingSpby !== null || belowThreshold}
-                  mix={[spjReviewDownloadStyle, on('click', () => { void previewPackage(`${exportUrl}?${draft.confirmed ? 'format=pdf' : 'preview=true'}`) })]}>
-                  {previewing ? 'Menyiapkan PDF…' : 'Pratinjau PDF'}
-                </button>
-              ) : null}
-            </div>
-          </div>
+          {renderSpjReviewHeader({
+            isEditing, isPackage, confirmed: draft.confirmed, belowThreshold, dirty, previewed, previewing, saving, confirming,
+            uploading, editingSpby, exportUrl,
+            onSave: () => { void handleSave() },
+            onConfirm: () => { void handleConfirm() },
+            onPreview: () => { void previewPackage(`${exportUrl}?${draft.confirmed ? 'format=pdf' : 'preview=true'}`) },
+          })}
+          <SpjOutputHistory outputs={handle.props.outputs ?? []} />
           {showNotice ? <p role="status" mix={spjReviewNoticeStyle}>{notice ?? SHELL_COPY.spjReviewLowConfidence}</p> : null}
           {uploading ? <p role="status">Mengunggah bukti…</p> : null}
           {isPackage && dirty ? <p role="status">Simpan perubahan untuk melihat pratinjau terbaru.</p> : null}

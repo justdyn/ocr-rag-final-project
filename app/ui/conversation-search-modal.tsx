@@ -7,11 +7,11 @@
 import { on, ref, type Handle } from 'remix/component'
 
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import { SHELL_LUCIDE_ICON } from '../utils/chat-shell-icons.ts'
 import { animateMenuFade } from '../utils/motion.ts'
 import { debounce } from '../utils/debounce.ts'
 import type { ConversationSummary } from '../utils/chat-types.ts'
 import { shellChatHref } from '../utils/chat-shell-urls.ts'
+import { lockScroll, restoreFocus, trapTab } from '../utils/modal-focus.ts'
 import {
   conversationSearchOverlayStyle,
   conversationSearchStyle,
@@ -26,7 +26,7 @@ import {
   settingsModalCloseStyle,
   settingsModalInputHintStyle,
 } from './styles/chat-shell/sidebar-styles.ts'
-import { LucideIcon } from './chat-shell/lucide-icon.tsx'
+import { Icon } from './icons.tsx'
 
 export interface ConversationSearchModalProps {
   conversations: ConversationSummary[]
@@ -46,7 +46,6 @@ export function ConversationSearchModal(handle: Handle<ConversationSearchModalPr
   let modalEl: HTMLElement | null = null
   let overlayEl: HTMLElement | null = null
   let searchInputEl: HTMLInputElement | null = null
-  let focusableEls: HTMLElement[] = []
 
   function visibleConversations(): ConversationSummary[] {
     return handle.props.conversations.filter(
@@ -60,7 +59,6 @@ export function ConversationSearchModal(handle: Handle<ConversationSearchModalPr
     if (signal.aborted) return
     visibleQuery = query
     handle.update()
-    handle.queueTask(updateFocusable)
   }
 
   let searchDebounce = debounce((query: string) => {
@@ -85,38 +83,13 @@ export function ConversationSearchModal(handle: Handle<ConversationSearchModalPr
     handle.props.onClose()
   }
 
-  // Focus trap + Escape handled in keydown
-  function trapFocus(event: KeyboardEvent) {
-    if (event.key !== 'Tab' || focusableEls.length === 0) return
-    let first = focusableEls[0]
-    let last = focusableEls[focusableEls.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
-
-  function updateFocusable() {
-    if (!modalEl) return
-    let nodes = modalEl.querySelectorAll<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-    )
-    focusableEls = Array.from(nodes).filter(
-      (el): el is HTMLElement =>
-        !(el as HTMLButtonElement | HTMLInputElement).disabled && el.offsetParent !== null,
-    )
-  }
-
   if (typeof window !== 'undefined') {
     let lastFocused: HTMLElement | null = null
+    let releaseScroll = () => {}
     handle.queueTask(() => {
       lastFocused = document.activeElement as HTMLElement
-      document.body.style.overflow = 'hidden'
+      releaseScroll = lockScroll()
       searchInputEl?.focus()
-      updateFocusable()
       if (overlayEl) {
         overlayEl.setAttribute('data-open', 'true')
       }
@@ -127,14 +100,14 @@ export function ConversationSearchModal(handle: Handle<ConversationSearchModalPr
         closeModal()
         return
       }
-      trapFocus(event)
+      if (modalEl) trapTab(event, modalEl)
     }
     window.addEventListener('keydown', onKeyDown)
 
     handle.signal.addEventListener('abort', () => {
       window.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = ''
-      lastFocused?.focus()
+      releaseScroll()
+      restoreFocus(lastFocused)
     })
   }
 
@@ -174,7 +147,7 @@ export function ConversationSearchModal(handle: Handle<ConversationSearchModalPr
 
           <div mix={conversationSearchHeaderStyle}>
             <div mix={conversationSearchFieldStyle}>
-              <LucideIcon icon={SHELL_LUCIDE_ICON.search} size={16} strokeWidth={1.75} />
+              <Icon name="Search" size={16} />
               <label htmlFor="conversation-search" mix={settingsModalSrOnlyStyle}>
                 {SHELL_COPY.conversationSearchLabel}
               </label>
@@ -197,7 +170,7 @@ export function ConversationSearchModal(handle: Handle<ConversationSearchModalPr
               aria-label="Close search"
               mix={[settingsModalCloseStyle, on('click', closeModal)]}
             >
-              <LucideIcon icon={SHELL_LUCIDE_ICON.close} size={20} strokeWidth={1.75} />
+              <Icon name="X" size={20} />
             </button>
           </div>
 
@@ -221,7 +194,7 @@ export function ConversationSearchModal(handle: Handle<ConversationSearchModalPr
                   }),
                 ]}
               >
-                <LucideIcon icon={SHELL_LUCIDE_ICON.chatBubble} size={18} strokeWidth={1.75} />
+                <Icon name="Chat" size={18} />
                 <span mix={conversationSearchItemLabelStyle}>{conversationLabel(row)}</span>
               </a>
             ))}

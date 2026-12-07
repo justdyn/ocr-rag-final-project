@@ -9,6 +9,7 @@ from app.models.message import Message
 from app.models.user import User
 from app.models.llm_config import LlmConfig
 from app.models.spj_draft import SpjDraft
+from app.models.spj_output import SpjOutput
 from app.models.user_memory import UserMemory
 
 __all__ = [
@@ -21,6 +22,7 @@ __all__ = [
     "LlmConfig",
     "Message",
     "SpjDraft",
+    "SpjOutput",
     "User",
     "UserMemory",
 ]

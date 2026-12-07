@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { applyChatSseFrame, type ChatStreamMutableState } from './chat-stream-client.ts'
+import { applyChatSseFrame, runKnowledgeChatStream, type ChatStreamMutableState } from './chat-stream-client.ts'
 import type { ChatMessage } from './chat-types.ts'
 
 function stateWith(message: Partial<ChatMessage>): ChatStreamMutableState {
@@ -23,7 +23,6 @@ function stateWith(message: Partial<ChatMessage>): ChatStreamMutableState {
     conversationId: null,
     conversationTitle: null,
     streamError: null,
-    animateLocalIds: new Set(),
   }
 }
 
@@ -112,4 +111,50 @@ describe('applyChatSseFrame', () => {
     applyChatSseFrame('token', { delta: 'x' }, state, -1)
     assert.equal(state.messages[0]!.content, '')
   })
+})
+
+it('batches token reads but delivers sources and the final reply immediately', async (t) => {
+  let encoder = new TextEncoder()
+  let chunks = [
+    'event: sources\ndata: {"conversation_id":"conversation"}\n\n',
+    'event: token\ndata: {"delta":"First "}\n\n',
+    'event: token\ndata: {"delta":"reply"}\n\n',
+    'event: done\ndata: {"message_id":"saved"}',
+  ]
+  t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+    start(controller) {
+      for (let chunk of chunks) controller.enqueue(encoder.encode(chunk))
+      controller.close()
+    },
+  })))
+  let queued = 0
+  let cancelled = 0
+  let originals = {
+    requestAnimationFrame: Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame'),
+    cancelAnimationFrame: Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame'),
+  }
+  Object.assign(globalThis, {
+    requestAnimationFrame: () => ++queued,
+    cancelAnimationFrame: () => { cancelled++ },
+  })
+  t.after(() => {
+    for (let name of ['requestAnimationFrame', 'cancelAnimationFrame'] as const) {
+      let descriptor = originals[name]
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  })
+
+  let state = stateWith({})
+  let paints: string[] = []
+  await runKnowledgeChatStream({
+    knowledgeId: 'knowledge', query: 'prompt', conversationId: null,
+    state, assistantLocalId: 'asst-1',
+    onUpdate: () => paints.push(state.messages[0]!.content),
+  })
+  assert.deepEqual(paints, ['', 'First reply'])
+  assert.equal(queued, 1)
+  assert.equal(cancelled, 1)
+  assert.equal(state.conversationId, 'conversation')
+  assert.equal(state.messages[0]!.messageId, 'saved')
 })
