@@ -19,6 +19,7 @@ import registerController from './actions/register/controller.tsx'
 import settingsAccountController from './actions/settings/account-controller.tsx'
 import settingsPasswordController from './actions/settings/password-controller.tsx'
 import spjController from './actions/spj/controller.tsx'
+import spjOutputController from './actions/spj-output/controller.tsx'
 import { render } from './middleware/render.tsx'
 import { sessionCookie, sessionStorage } from './middleware/session.ts'
 import { routes } from './routes.ts'
@@ -56,6 +57,7 @@ router.map(routes.library, libraryController)
 router.map(routes.knowledge, knowledgeController)
 router.map(routes.knowledge.chatStream, knowledgeChatStreamController)
 router.map(routes.spj, spjController)
+router.map(routes.spjOutput, spjOutputController)
 router.map(routes.profile, profileController)
 router.map(routes.help, helpController)
 router.map(routes.settings.account, settingsAccountController)

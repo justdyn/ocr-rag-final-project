@@ -10,6 +10,7 @@ import { routes } from '../routes.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
 import { animateMenuFade } from '../utils/motion.ts'
 import { debounce } from '../utils/debounce.ts'
+import { lockScroll, restoreFocus, trapTab } from '../utils/modal-focus.ts'
 import {
   settingsModalOverlayStyle,
   settingsModalStyle,
@@ -101,7 +102,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
   }
   let modalEl: HTMLElement | null = null
   let overlayEl: HTMLElement | null = null
-  let focusableEls: HTMLElement[] = []
   let lastFocused: HTMLElement | null = null
   // Local search filter
   let searchValue = ''
@@ -128,7 +128,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
       activePane = items[0].id
     }
     handle.update()
-    handle.queueTask(updateFocusable)
   }
 
   let searchDebounce = debounce((query: string) => {
@@ -142,32 +141,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
     searchValue = (event.target as HTMLInputElement).value
     searchDebounce(searchValue)
     handle.update()
-  }
-
-  // Focus trap + Escape handled in keydown
-  function trapFocus(event: KeyboardEvent) {
-    if (event.key !== 'Tab' || focusableEls.length === 0) return
-    let first = focusableEls[0]
-    let last = focusableEls[focusableEls.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
-
-  function updateFocusable() {
-    if (!modalEl) return
-    let nodes = modalEl.querySelectorAll<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-    )
-    focusableEls = Array.from(nodes).filter(
-      (el): el is HTMLElement =>
-        !(el as HTMLButtonElement | HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).disabled &&
-        el.offsetParent !== null,
-    )
   }
 
   function applyLlmResponse(data: LlmConfigResponse) {
@@ -192,7 +165,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
     } finally {
       llmConfig.saving = false
       handle.update()
-      handle.queueTask(updateFocusable)
     }
   }
 
@@ -296,7 +268,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
     } finally {
       passwordForm.saving = false
       handle.update()
-      handle.queueTask(updateFocusable)
     }
   }
 
@@ -313,13 +284,11 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
 
   // Setup: focus trap, body scroll lock, load admin config if admin
   if (typeof window !== 'undefined') {
+    let releaseScroll = () => {}
     handle.queueTask(() => {
       lastFocused = document.activeElement as HTMLElement
-      document.body.style.overflow = 'hidden'
-      if (modalEl) {
-        modalEl.focus()
-        updateFocusable()
-      }
+      releaseScroll = lockScroll()
+      modalEl?.focus()
       // Set overlay data-open for visibility/interaction
       if (overlayEl) {
         overlayEl.setAttribute('data-open', 'true')
@@ -331,7 +300,7 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
         closeModal()
         return
       }
-      trapFocus(event)
+      if (modalEl) trapTab(event, modalEl)
     }
 
     window.addEventListener('keydown', onKeyDown)
@@ -343,8 +312,8 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
 
     handle.signal.addEventListener('abort', () => {
       window.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = ''
-      lastFocused?.focus()
+      releaseScroll()
+      restoreFocus(lastFocused)
     })
   }
 
@@ -421,7 +390,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
                       on('click', () => {
                         activePane = item.id
                         handle.update()
-                        handle.queueTask(updateFocusable)
                       }),
                     ]}
                   >

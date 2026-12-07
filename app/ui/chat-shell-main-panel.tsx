@@ -34,6 +34,7 @@ import {
   type ChatStreamMutableState,
 } from '../utils/chat-stream-client.ts'
 import type { ChatMessage, ChatStreamError } from '../utils/chat-types.ts'
+import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 import type { SentAttachment } from '../utils/composer-attachments.ts'
 import {
   conversationTitleFromQuery,
@@ -66,6 +67,8 @@ export const ChatShellMainPanel = clientEntry(
     let selectedModelLabel: string = firstPaint.label
     let modelPickerOpen = false
     let messages: ChatMessage[] = cloneInitialMessages(handle.props.initialMessages ?? [])
+    let spjDraft: SpjDraftSerializable | null = null
+    let spjDraftOpener: HTMLElement | null = null
     // Soft-nav reuses this clientEntry and only patches handle.props. Track the last
     // *props* scope we applied — never bump this for client-only advances (attach /
     // first message), or the next render would clobber them with stale SSR props.
@@ -208,6 +211,8 @@ export const ChatShellMainPanel = clientEntry(
     }
 
     function applyServerScope(props: ChatShellMainPanelProps) {
+      spjDraft = null
+      spjDraftOpener = null
       abortController?.abort()
       abortController = null
       streaming = false
@@ -235,6 +240,8 @@ export const ChatShellMainPanel = clientEntry(
     }
 
     function resetToNewChat() {
+      spjDraft = null
+      spjDraftOpener = null
       abortController?.abort()
       abortController = null
       streaming = false
@@ -312,6 +319,18 @@ export const ChatShellMainPanel = clientEntry(
         '',
         conversationId ? shellChatHref(conversationId) : routes.home.href(),
       )
+    }
+
+    function onSpjDraftOpen(draft: SpjDraftSerializable, opener: HTMLButtonElement) {
+      spjDraft = draft; spjDraftOpener = opener
+      handle.update()
+    }
+
+    function onSpjDraftClose() { spjDraft = null; handle.update() }
+    function onSpjGenerated(message: ChatMessage) {
+      if (!messages.some((item) => item.localId === message.localId)) messages = [...messages, message]
+      animateLocalIds.add(message.localId)
+      handle.update(); requestFollowScroll()
     }
 
     async function sendQuery(query: string, sent: SentAttachment[]) {
@@ -473,6 +492,7 @@ export const ChatShellMainPanel = clientEntry(
         onScrollFabRef: (el) => { scrollFabEl = el },
         onGeneratingRef: (el) => { generatingEl = el },
         onDotRef: (index, el) => { if (el) generatingDots[index] = el },
+        spjDraft, spjDraftOpener, onSpjDraftOpen, onSpjDraftClose, onSpjGenerated,
       })
     }
   },

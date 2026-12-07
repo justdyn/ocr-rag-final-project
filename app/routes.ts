@@ -66,6 +66,10 @@ export const routes = route({
     update: patch('drafts/:draftId'),
     suggest: post('drafts/:draftId/suggest'),
   }),
+  spjOutput: route({
+    generate: post('/api/spj/drafts/:draftId/generate'),
+    file: get('/api/spj/outputs/:outputId/files/:kind'),
+  }),
   // Create/addFile/chat BFF for implicit per-chat KB; GET index/show redirect (no management UI).
   knowledge: route('knowledge', {
     index: get('/'),

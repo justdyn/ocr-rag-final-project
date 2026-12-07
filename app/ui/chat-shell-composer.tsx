@@ -2,7 +2,7 @@
  * Chat composer: draft, multi-file attach, implicit KB bind (extracted to stay under 500 lines, §2.2).
  * Regular component (not clientEntry) — lives inside ChatShellMainPanel's hydrated tree.
  */
-import { navigate, on, ref, type Handle } from 'remix/component'
+import { on, ref, type Handle } from 'remix/component'
 
 import { routes } from '../routes.ts'
 import { COMPOSER_UPLOAD_CONCURRENCY, mapPool } from '../utils/async-pool.ts'
@@ -41,6 +41,7 @@ import { createProgressThrottle } from '../utils/upload-progress.ts'
 import { Icon } from './icons.tsx'
 import { ComposerAttachmentPreview } from './chat-shell/composer-attachment-preview.tsx'
 import { ComposerAttachmentStrip } from './chat-shell/composer-attachment-strip.tsx'
+import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 import {
   composerActionPillStyle,
   composerActionsStyle,
@@ -63,6 +64,7 @@ export type ChatShellComposerProps = {
   resetGeneration: number
   onSend: (query: string, sent: SentAttachment[]) => void
   onScopeReady: (knowledgeId: string, knowledgeName: string) => void
+  onSpjDraftOpen: (draft: SpjDraftSerializable, opener: HTMLButtonElement) => void
 }
 
 export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
@@ -257,7 +259,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
     handle.update()
   }
 
-  async function handleSpjDraft() {
+  async function handleSpjDraft(opener: HTMLButtonElement) {
     if (!handle.props.authenticated) {
       window.location.href = routes.login.index.href()
       return
@@ -285,11 +287,11 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
         handle.update()
         return
       }
-      let data = (await res.json()) as { id: string }
+      let data = (await res.json()) as SpjDraftSerializable
       spjDraftLoading = false
       handle.update()
       if (handle.props.conversationId === conversationId) {
-        navigate(routes.spj.review.href({ draftId: data.id }))
+        handle.props.onSpjDraftOpen(data, opener)
       }
     } catch {
       spjDraftNotice = { tone: 'error', text: 'Could not create SPJ draft.' }
@@ -507,8 +509,8 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
                   disabled={spjDraftLoading}
                   mix={[
                     composerActionPillStyle,
-                    on('click', () => {
-                      void handleSpjDraft()
+                    on('click', (event) => {
+                      void handleSpjDraft(event.currentTarget)
                     }),
                   ]}
                 >

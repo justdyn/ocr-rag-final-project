@@ -3,24 +3,25 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
+import re
 from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile
 
-import httpx
-from jose import jwt
 from docx import Document
+from docx.table import Table
+from docx.text.paragraph import Paragraph
 from docx.shared import Inches
 from lxml import etree
 from PIL import Image, ImageOps
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PdfReadError
 
 from app.core.config import get_settings
+from app.services.spj_convert import PackageError, convert_office as _convert_office  # noqa: F401
 from app.services.spj_fields import compute_document_total
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates" / "spj"
@@ -30,16 +31,36 @@ DEFAULT_SPBY_MAK = "7730.DBA.002.051.E.521211"
 CELLS = {
     "date": "G6", "payee": "F13", "purpose": "F14", "recipient_nip": "H35", "mak": "F22",
 }
-SIGNATORY_CELLS = {
-    "B34": "Desy Ridho Rahayu, S.Si.",
-    "B35": "NIP 199112212019032018",
-    "L34": "Dr. Swastya Rahastama, S.Si., M.Si.",
-    "L35": "NIP 199210082019031018",
+_SIGNATORY_DEFAULTS = {  # env override: SPJ_SIGNER_{BPP,PPK}_{NAME,NIP}
+    "B34": ("SPJ_SIGNER_BPP_NAME", "Desy Ridho Rahayu, S.Si."),
+    "B35": ("SPJ_SIGNER_BPP_NIP", "NIP 199112212019032018"),
+    "L34": ("SPJ_SIGNER_PPK_NAME", "Dr. Swastya Rahastama, S.Si., M.Si."),
+    "L35": ("SPJ_SIGNER_PPK_NIP", "NIP 199210082019031018"),
 }
 
 
-class PackageError(ValueError):
-    pass
+def signatory_cells() -> dict[str, str]:
+    return {cell: os.getenv(env, "").strip() or default for cell, (env, default) in _SIGNATORY_DEFAULTS.items()}
+
+
+def sanitize_sheet_name(name: str, fallback: str = "SPBY") -> str:
+    """Excel rules: <=31 chars, none of []:*?/ or backslash, no leading/trailing apostrophe."""
+    cleaned = re.sub(r"\s+", " ", re.sub(r"[\[\]:*?/\\]", " ", name or "")).strip().strip("'").strip()
+    return cleaned[:31].rstrip().rstrip("'") or fallback
+
+
+def unique_names(names: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result = []
+    for name in names:
+        candidate, n = name, 1
+        while candidate.lower() in seen:  # Excel compares sheet names case-insensitively
+            n += 1
+            suffix = f" ({n})"
+            candidate = f"{name[:31 - len(suffix)].rstrip()}{suffix}"
+        seen.add(candidate.lower())
+        result.append(candidate)
+    return result
 
 
 def terbilang(value: int) -> str:
@@ -77,8 +98,8 @@ def _fill_sheet(sheet, fields: dict) -> bytes:
     values = {address: fields.get(key) or "" for key, address in CELLS.items()}
     values[CELLS["mak"]] = _spby_mak(fields)
     summary = spby_summary(fields)
-    values.update(SIGNATORY_CELLS)
-    values.update({"F9": summary["total"], "C12": summary["terbilang"]})
+    values.update(signatory_cells())
+    values.update({"F9": summary["total"], "C11": summary["terbilang"].title()})
     nip = values["H35"]
     if not nip.upper().startswith("NIP"):
         values["H35"] = f"NIP {nip}"
@@ -124,6 +145,11 @@ def fill_workbook(documents: list[dict]) -> bytes:
         relationship = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
         original_rel = next(item for item in rels if item.get("Id") == original.get(relationship))
         original_type = next(item for item in types if item.get("PartName") == f"/{SHEET}")
+        names = unique_names([
+            sanitize_sheet_name(fields.get("vendor") or "", f"SPBY {index}")
+            for index, fields in enumerate(documents, 1)
+        ])
+        original.set("name", names[0])
         for index, fields in enumerate(documents, 1):
             path = f"xl/worksheets/sheet{index}.xml"
             sheet = etree.fromstring(source.read(SHEET))
@@ -132,7 +158,7 @@ def fill_workbook(documents: list[dict]) -> bytes:
                 continue
             rel_id = f"rIdSPBY{index}"
             etree.SubElement(sheets, original.tag, {
-                "name": f"SPBY {index}", "sheetId": str(index), relationship: rel_id,
+                "name": names[index - 1], "sheetId": str(index), relationship: rel_id,
             })
             etree.SubElement(rels, original_rel.tag, {
                 "Id": rel_id, "Type": original_rel.get("Type"), "Target": f"worksheets/sheet{index}.xml",
@@ -172,13 +198,14 @@ def _photo_title(fields: dict) -> tuple[str, str]:
 
 def fill_document(fields: dict, evidence: dict[str, tuple[str, Path]]) -> bytes:
     document = Document(TEMPLATES / "store-goods.docx")
+    body = document.element.body
+    elements = list(body)
+    block = [deepcopy(element) for element in elements[:4]]  # title, activity, "Bukti Lampiran", table
+    spacer, sect = deepcopy(elements[4]), elements[-1]
+    for element in elements[:-1]:
+        body.remove(element)
     groups = fields.get("photo_groups") or [{}]
-    program = groups[0].get("program", fields.get("program"))
-    heading, activity = _photo_title({**fields, "program": program})
-    document.paragraphs[0].runs[0].text = heading
-    document.paragraphs[1].runs[0].text = activity
-    table = document.tables[0]
-    blank_table = deepcopy(table._tbl)
+    roles = fields.get("evidence_roles", {})
     evidence_notes = fields.get("evidence_notes", {})
     notes = {
         file_id: note for file_id in evidence
@@ -186,16 +213,17 @@ def fill_document(fields: dict, evidence: dict[str, tuple[str, Path]]) -> bytes:
     }
     photo_ids = set()
     for index, group in enumerate(groups):
-        if index:
-            table._tbl.addnext(deepcopy(blank_table))
-            table = document.tables[index]
-            next_program = group.get("program", fields.get("program"))
-            if next_program != program:
-                program = next_program
-                title, _ = _photo_title({**fields, "program": program})
-                paragraph = document.add_paragraph(title, style=document.paragraphs[0].style)
-                paragraph.alignment = document.paragraphs[0].alignment
-                table._tbl.addprevious(paragraph._p)
+        title, activity, bukti, table = (deepcopy(element) for element in block)
+        for element in (title, activity, bukti, table):
+            sect.addprevious(element)
+        title, activity = Paragraph(title, document._body), Paragraph(activity, document._body)
+        table = Table(table, document._body)
+        heading, activity_text = _photo_title({
+            **fields, "program": group.get("program", fields.get("program")),
+        })
+        title.runs[0].text = heading
+        activity.runs[0].text = f"“{activity_text}”" if activity_text else ""
+        title.paragraph_format.page_break_before = bool(index)  # one block per page, like the sample
         assigned = (group.get("store_photo"), group.get("goods_photo"))
         photo_ids.update(assigned)
         table.cell(0, 1).text = group.get("date") or fields.get("date") or ""
@@ -206,6 +234,8 @@ def fill_document(fields: dict, evidence: dict[str, tuple[str, Path]]) -> bytes:
             paragraph.clear()
             file_id = group.get(key)
             if file_id:
+                if roles.get(file_id) == "receipt":  # receipts never fill a store/goods slot
+                    raise PackageError("Foto nota tidak boleh dipakai sebagai foto toko atau barang.")
                 image = _image(evidence[file_id][1])
                 photo = BytesIO()
                 image.thumbnail((1400, 1400))
@@ -213,6 +243,7 @@ def fill_document(fields: dict, evidence: dict[str, tuple[str, Path]]) -> bytes:
                 photo.seek(0)
                 width = min(3.8, 2.4 * image.width / image.height)
                 paragraph.add_run().add_picture(photo, width=Inches(width))
+    sect.addprevious(spacer)  # Word expects a paragraph after the last table
     other_notes = [
         f"{evidence[file_id][0]}: {note}" for file_id, note in notes.items()
         if file_id not in photo_ids
@@ -237,66 +268,76 @@ def spby_documents(fields: dict) -> list[dict]:
     ]
 
 
-def _convert_office(name: str, content: bytes) -> BytesIO:
-    base = os.getenv("SPJ_ONLYOFFICE_URL", "").strip().rstrip("/")
-    if not base:
-        raise PackageError("Konverter Office belum dikonfigurasi (SPJ_ONLYOFFICE_URL).")
-    filetype = name.rsplit(".", 1)[1]
-    params = {"filetype": filetype, "outputtype": "pdf", "title": name, "async": False}
-    if filetype == "xlsx":
-        params["spreadsheetLayout"] = {"ignorePrintArea": False, "fitToWidth": 1}
-    secret = os.getenv("SPJ_ONLYOFFICE_JWT_SECRET")
-    data = {"token": jwt.encode({**params, "operation": "converter"}, secret, algorithm="HS256")} if secret else {
-        "params": json.dumps(params),
-    }
-    try:
-        response = httpx.post(
-            f"{base}/converter/from-file", data=data, files={"file": (name, content)},
-            timeout=60, follow_redirects=False, trust_env=False,
-        )
-        response.raise_for_status()
-    except httpx.HTTPError as exc:
-        raise PackageError("Konverter Office tidak dapat dihubungi. Coba lagi.") from exc
-    if not response.content.startswith(b"%PDF-"):
-        raise PackageError(f"Konverter Office gagal menghasilkan PDF untuk {name}.")
-    return BytesIO(response.content)
+def _append_evidence(writer: PdfWriter, name: str, path: Path) -> None:
+    if name.lower().endswith(".pdf"):
+        writer.append(path)
+        return
+    page = BytesIO()
+    _image(path).save(page, format="PDF")
+    page.seek(0)
+    writer.append(page)
 
 
 def _build_pdf(office: dict[str, bytes], fields: dict, evidence: dict[str, tuple[str, Path]]) -> bytes:
     writer = PdfWriter()
     output = BytesIO()
-    for name, content in office.items():
-        writer.append(_convert_office(name, content))
     embedded = {
         group.get(key) for group in fields.get("photo_groups", []) for key in ("store_photo", "goods_photo")
     }
-    for file_id, (name, path) in evidence.items():
-        if file_id in embedded:
+    loose = {file_id: item for file_id, item in evidence.items() if file_id not in embedded}
+    by_block: dict[int, list] = {}  # receipt -> block via its amount line's spby_index (== photo group index)
+    for line in fields.get("lines", []):
+        if item := loose.pop(line.get("file_id"), None):
+            by_block.setdefault(line.get("spby_index", 0), []).append(item)
+    for name, content in office.items():
+        converted = _convert_office(name, content)
+        if not name.lower().endswith(".docx"):
+            writer.append(converted)
             continue
-        if name.lower().endswith(".pdf"):
-            writer.append(path)
-        else:
-            page = BytesIO()
-            _image(path).save(page, format="PDF")
-            page.seek(0)
-            writer.append(page)
+        reader = PdfReader(converted)
+        # shortcut: a block starts at its title page; overflow pages stay with it. Upgrade if titles can repeat.
+        starts = [i for i, page in enumerate(reader.pages)
+                  if "SURAT PERTANGGUNG JAWABAN" in (page.extract_text() or "")] or [0]
+        for block, start in enumerate(starts):
+            stop = starts[block + 1] if block + 1 < len(starts) else len(reader.pages)
+            for item in by_block.pop(block, []):  # sample order: a toko's receipts come before its block
+                _append_evidence(writer, *item)
+            writer.append(converted, pages=(start, stop))
+    for block in sorted(by_block):  # orphans stay at the end: receipts whose block does not exist
+        for item in by_block[block]:
+            _append_evidence(writer, *item)
+    for item in loose.values():  # orphans stay at the end: receipts not tied to any amount line
+        _append_evidence(writer, *item)
     writer.write(output)
     return output.getvalue()
-
 
 
 def _preview_path(draft_id: str) -> Path:
     return get_settings().data_dir / "spj-exports" / f"{draft_id}-preview.zip"
 
 
+def _office(fields: dict, evidence: dict[str, tuple[str, Path]]) -> dict[str, bytes]:
+    return {
+        "SPBY.xlsx": fill_workbook(spby_documents(fields)),
+        "Foto toko dan barang.docx": fill_document(fields, evidence),
+    }
+
+
+def build_package_files(fields: dict, evidence: dict[str, tuple[str, Path]]) -> dict[str, bytes]:
+    """xlsx + docx + merged pdf as separate files (chat outputs)."""
+    try:
+        office = _office(fields, evidence)
+        pdf = _build_pdf(office, fields, evidence)
+    except (OSError, PdfReadError) as exc:
+        raise PackageError("Template atau bukti SPJ gagal dibaca.") from exc
+    return {"xlsx": office["SPBY.xlsx"], "docx": office["Foto toko dan barang.docx"], "pdf": pdf}
+
+
 def prepare_package(draft_id: str, fields: dict, evidence: dict[str, tuple[str, Path]]) -> tuple[bytes, str]:
     destination = _preview_path(draft_id)
     temp = None
     try:
-        office = {
-            "SPBY.xlsx": fill_workbook(spby_documents(fields)),
-            "Foto toko dan barang.docx": fill_document(fields, evidence),
-        }
+        office = _office(fields, evidence)
         pdf = _build_pdf(office, fields, evidence)
         bundle = BytesIO()
         with ZipFile(bundle, "w", ZIP_DEFLATED) as archive:

@@ -900,7 +900,7 @@ def test_conversation_package_isolated_and_frozen(tmp_path, monkeypatch):
                 workbook = ZipFile(BytesIO(archive.read("SPBY.xlsx")))
                 assert b"<v>9000</v>" in workbook.read("xl/worksheets/sheet2.xml")
                 sheet = workbook.read(spj_package.SHEET)
-                assert b"Dua puluh lima ribu rupiah" in sheet
+                assert b"Dua Puluh Lima Ribu Rupiah" in sheet  # sample SPBY: Title Case in C11
                 assert b"<v>25000</v>" in sheet
                 assert b"<f>G6</f>" in sheet
                 assert b"<f>F13</f>" in sheet
