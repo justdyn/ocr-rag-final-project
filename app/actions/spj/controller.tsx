@@ -167,7 +167,7 @@ export default createController(routes.spj, {
             ? routes.chat.show.href({ conversationId: draft.conversation_id })
             : routes.home.href()}
           trailingActionLabel="Close SPJ review"
-          trailingActionIcon="close"
+          trailingActionIcon="X"
           authenticated
           activeNav="chat"
           activeKnowledgeId={shell.activeKnowledgeId}

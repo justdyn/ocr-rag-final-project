@@ -6,7 +6,6 @@ import { on, ref, type Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
-import { SHELL_LUCIDE_ICON } from '../../utils/chat-shell-icons.ts'
 import { debounce } from '../../utils/debounce.ts'
 import {
   modelDropdownStyle,
@@ -17,7 +16,7 @@ import {
   modelSelectorStyle,
   modelSelectorWrapStyle,
 } from '../styles/chat-shell/main-styles.ts'
-import { LucideIcon } from './lucide-icon.tsx'
+import { Icon } from '../icons.tsx'
 
 export type ModelOption = { id: string; name: string }
 
@@ -190,7 +189,7 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
           ]}
         >
           <span mix={modelNameStyle}>{label}</span>
-          <LucideIcon icon={SHELL_LUCIDE_ICON.chevron} size={16} strokeWidth={1.75} />
+          <Icon name="ChevronDown" size={16} />
         </button>
         <div
           mix={modelDropdownStyle}

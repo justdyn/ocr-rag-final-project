@@ -7,7 +7,6 @@ import { navigate, on, ref, type Handle } from 'remix/component'
 import { routes } from '../routes.ts'
 import { COMPOSER_UPLOAD_CONCURRENCY, mapPool } from '../utils/async-pool.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import { SHELL_LUCIDE_ICON } from '../utils/chat-shell-icons.ts'
 import { newChatLocalId } from '../utils/chat-stream-client.ts'
 import {
   asAttachmentStatus,
@@ -39,7 +38,7 @@ import {
 import { bindFilesToChatKnowledge } from '../utils/implicit-knowledge.ts'
 import { animatePress } from '../utils/motion.ts'
 import { createProgressThrottle } from '../utils/upload-progress.ts'
-import { LucideIcon } from './chat-shell/lucide-icon.tsx'
+import { Icon } from './icons.tsx'
 import { ComposerAttachmentPreview } from './chat-shell/composer-attachment-preview.tsx'
 import { ComposerAttachmentStrip } from './chat-shell/composer-attachment-strip.tsx'
 import {
@@ -469,7 +468,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
                 }),
               ]}
             >
-              <LucideIcon icon={SHELL_LUCIDE_ICON.attach} strokeWidth={1.75} />
+              <Icon name="PlusComposer" />
             </button>
             <label mix={composerInputWrapStyle}>
               <span className="sr-only">Message</span>
@@ -527,7 +526,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
                   }),
                 ]}
               >
-                <LucideIcon icon={SHELL_LUCIDE_ICON.send} strokeWidth={1.75} />
+                <Icon name="ArrowUp" />
               </button>
             </div>
           </form>

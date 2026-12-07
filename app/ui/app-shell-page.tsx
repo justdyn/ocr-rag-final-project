@@ -5,7 +5,7 @@
 import type { Handle, RemixNode } from 'remix/component'
 
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import type { ShellLucideIconKey } from '../utils/chat-shell-icons.ts'
+import type { IconName } from './icons.tsx'
 import type { ConversationSummary } from '../utils/chat-types.ts'
 import { ChatShellContentMain } from './chat-shell-content-main.tsx'
 import { ChatShellHead } from './chat-shell-head.tsx'
@@ -30,7 +30,7 @@ export type AppShellPageProps = {
   children?: RemixNode
   trailingActionHref?: string | null
   trailingActionLabel?: string | null
-  trailingActionIcon?: ShellLucideIconKey | null
+  trailingActionIcon?: IconName | null
   contentAlign?: 'start' | 'center'
 }
 

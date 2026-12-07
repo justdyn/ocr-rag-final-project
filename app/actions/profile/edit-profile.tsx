@@ -12,8 +12,7 @@ import {
 } from 'remix/component'
 import { routes } from '../../routes.ts'
 import { animateButtonPending } from '../../utils/motion.ts'
-import { SHELL_LUCIDE_ICON } from '../../utils/chat-shell-icons.ts'
-import { LucideIcon } from '../../ui/chat-shell/lucide-icon.tsx'
+import { Icon } from '../../ui/icons.tsx'
 import { FormField } from '../../ui/form-field.tsx'
 
 const panelStyle = css({
@@ -287,7 +286,7 @@ export const EditProfilePanel = clientEntry(
             )}
             {!avatarPending && (
               <span mix={pencilBadgeStyle} aria-hidden="true">
-                <LucideIcon icon={SHELL_LUCIDE_ICON.edit} size={12} strokeWidth={2} />
+                <Icon name="Pencil" size={12} />
               </span>
             )}
           </div>

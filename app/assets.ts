@@ -42,7 +42,6 @@ export const assetServer = createAssetServer({
     '@remix-run/ui',
     'framer-motion',
     'lenis',
-    'lucide',
     'mdast-util-from-markdown',
     'mdast-util-gfm',
     'micromark-extension-gfm',

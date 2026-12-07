@@ -12,7 +12,6 @@ import {
 
 import { routes } from '../routes.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import { SHELL_LUCIDE_ICON } from '../utils/chat-shell-icons.ts'
 import {
   postAddKnowledgeFileJson,
   postCreateKnowledgeJson,
@@ -31,7 +30,7 @@ import {
   FILE_STATUS_POLL_MS,
   postLibraryUpload,
 } from '../utils/file-upload-client.ts'
-import { LucideIcon } from './chat-shell/lucide-icon.tsx'
+import { Icon } from './icons.tsx'
 import { renderLibraryTableFooter } from './library/library-table-footer.tsx'
 import {
   libraryActivityStyle,
@@ -302,7 +301,7 @@ export const LibraryPanel = clientEntry(
         <div mix={libraryRootStyle} data-library-panel="">
           <div mix={libraryToolbarStyle}>
             <label mix={librarySearchWrapStyle}>
-              <LucideIcon icon={SHELL_LUCIDE_ICON.search} size={16} strokeWidth={1.75} />
+              <Icon name="Search" size={16} />
               <input
                 type="search"
                 name="library-search"
@@ -418,7 +417,7 @@ export const LibraryPanel = clientEntry(
                           }),
                         ]}
                       >
-                        <LucideIcon icon={SHELL_LUCIDE_ICON.more} size={16} strokeWidth={1.75} />
+                        <Icon name="DotsHorizontal" size={16} />
                       </button>
                       {open ? (
                         <div mix={libraryMenuStyle} role="menu">

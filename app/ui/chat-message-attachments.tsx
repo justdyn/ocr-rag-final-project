@@ -8,8 +8,7 @@ import { on, ref, type Handle } from 'remix/component'
 
 import { routes } from '../routes.ts'
 import { attachmentIsImage, type ChatAttachment } from '../utils/chat-types.ts'
-import { SHELL_LUCIDE_ICON } from '../utils/chat-shell-icons.ts'
-import { LucideIcon } from './chat-shell/lucide-icon.tsx'
+import { Icon } from './icons.tsx'
 import {
   composerPreviewBackdropStyle,
   composerPreviewBodyStyle,
@@ -83,7 +82,7 @@ export function ChatMessageAttachments(handle: Handle<ChatMessageAttachmentsProp
                   />
                 ) : (
                   <span mix={composerThumbIconWrapStyle}>
-                    <LucideIcon icon={SHELL_LUCIDE_ICON.file} size={20} strokeWidth={1.75} />
+                    <Icon name="FileDocument" size={20} />
                   </span>
                 )}
               </button>
@@ -128,7 +127,7 @@ export function ChatMessageAttachments(handle: Handle<ChatMessageAttachmentsProp
                   aria-label="Close preview"
                   mix={[composerPreviewCloseStyle, on('click', hide)]}
                 >
-                  <LucideIcon icon={SHELL_LUCIDE_ICON.remove} size={14} strokeWidth={2.25} />
+                  <Icon name="X" size={14} />
                 </button>
               </div>
               <div mix={composerPreviewBodyStyle}>

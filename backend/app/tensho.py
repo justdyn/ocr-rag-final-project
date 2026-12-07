@@ -25,6 +25,27 @@ from app.routers import (
 )
 
 
+_VERSION = "0.1.0"
+_BANNER = rf"""
+     ████████╗███████╗███╗   ██╗███████╗██╗  ██╗ ██████╗ 
+    ╚══██╔══╝██╔════╝████╗  ██║██╔════╝██║  ██║██╔═══██╗
+      ██║   █████╗  ██╔██╗ ██║███████╗███████║██║   ██║
+     ██║   ██╔══╝  ██║╚██╗██║╚════██║██╔══██║██║   ██║
+    ██║   ███████╗██║ ╚████║███████║██║  ██║╚██████╔╝
+   ╚═╝   ╚══════╝╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝ ╚═════╝
+
+v{_VERSION}
+"""
+
+
+def _print_banner() -> None:
+    try:
+        print(_BANNER)
+    except UnicodeEncodeError:
+        # Stdout can't encode box-drawing chars (Windows cp1252); fall back to ASCII.
+        print(f"Tensho v{_VERSION}")
+
+
 async def _bootstrap_admin() -> None:
     """If ADMIN_BOOTSTRAP_EMAIL is set and matches a user, set role=admin (idempotent)."""
     email = get_settings().admin_bootstrap_email
@@ -41,6 +62,7 @@ async def _bootstrap_admin() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Ensure data dirs exist on boot; migrations are run via Alembic CLI, not import-time.
+    _print_banner()
     get_settings().ensure_data_dirs()
     await _bootstrap_admin()
     yield
@@ -50,7 +72,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     application = FastAPI(
         title=settings.app_name,
-        version="0.1.0",
+        version=_VERSION,
         lifespan=lifespan,
     )
     application.include_router(health.router)

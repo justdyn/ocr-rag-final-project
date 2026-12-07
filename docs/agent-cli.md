@@ -24,4 +24,8 @@ CLI membatasi model hingga enam panggilan dan maksimal tiga tool per panggilan. 
 
 Eksekusi cloud memakai ketiga tool dalam satu tugas. Tiga pengujian CLI dengan gateway tiruan mencakup konfirmasi simpan, pembatalan, dan batas enam panggilan. [Jejak eksekusi](instruksi/jejak-agent.md)
 
+## Minggu 11 — Percobaan perbaikan prompt
+
+Input “Berapa total SPJ?” tidak menentukan paket atau ID. Pada B6, model mencoba beberapa kombinasi dokumen dan mencapai batas enam panggilan. B6-fix menambah satu instruksi pada prompt eksperimen. “Jika pengguna tidak menentukan paket atau ID dokumen, minta klarifikasi dan jangan panggil tool.” Model langsung meminta ID pada panggilan pertama tanpa memakai tool. Hasil menunjukkan perbaikan pada satu kasus. Prompt uji berada di pembanding portofolio. [Prediksi dan jejak sebelum/sesudah](catatan-proses/minggu-10.md)
+
 Sumber [kode CLI](course-agent.py), [uji CLI](../backend/tests/test_course_agent_cli.py), dan [korpus](set-uji/korpus/README.md).

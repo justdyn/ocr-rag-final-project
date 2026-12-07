@@ -121,7 +121,7 @@ describe('edit-profile-panel component', () => {
     let avatarBtn = root.querySelector('button[type="button"][aria-label="Change photo"]')
     assert.ok(avatarBtn, 'click-avatar button exists')
 
-    // Pencil affordance at rest: Lucide svg sibling inside the avatar wrap
+    // Pencil affordance at rest: SVG sibling inside the avatar wrap.
     let wrap = avatarBtn!.parentElement!
     let badgeSvg = wrap.querySelector('svg')
     assert.ok(badgeSvg, 'pencil badge svg present at rest')

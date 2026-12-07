@@ -3,6 +3,8 @@
  */
 import { on } from 'remix/component'
 
+import { Icon } from '../icons.tsx'
+
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
 import { pageRange, showingRange, totalPages } from '../../utils/library-pagination.ts'
 import {
@@ -64,6 +66,7 @@ export function renderLibraryTableFooter(props: LibraryTableFooterProps) {
               </option>
             ))}
           </select>
+          <Icon name="ChevronDown" size={12} />
         </label>
         <div mix={libraryPaginationStyle} role="navigation" aria-label="Pagination">
           <button
@@ -78,7 +81,8 @@ export function renderLibraryTableFooter(props: LibraryTableFooterProps) {
               }),
             ]}
           >
-            ‹ <span data-library-page-label="">{SHELL_COPY.libraryPrev}</span>
+            <Icon name="ChevronLeft" size={10} />
+            <span data-library-page-label="">{SHELL_COPY.libraryPrev}</span>
           </button>
           {tokens.map((token, index) =>
             token === 'ellipsis' ? (
@@ -116,7 +120,8 @@ export function renderLibraryTableFooter(props: LibraryTableFooterProps) {
               }),
             ]}
           >
-            <span data-library-page-label="">{SHELL_COPY.libraryNext}</span> ›
+            <span data-library-page-label="">{SHELL_COPY.libraryNext}</span>
+            <Icon name="ChevronRight" size={10} />
           </button>
         </div>
       </div>

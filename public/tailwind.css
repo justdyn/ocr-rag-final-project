@@ -394,6 +394,9 @@
   .flex-col {
     flex-direction: column;
   }
+  .place-items-center {
+    place-items: center;
+  }
   .items-center {
     align-items: center;
   }
@@ -432,6 +435,9 @@
   }
   .border-border {
     border-color: var(--color-border);
+  }
+  .border-current {
+    border-color: currentcolor;
   }
   .bg-black\/50 {
     background-color: color-mix(in srgb, #000 50%, transparent);

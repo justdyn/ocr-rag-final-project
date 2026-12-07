@@ -8,7 +8,6 @@ import { on, ref, type Handle } from 'remix/component'
 
 import { routes } from '../routes.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import { SHELL_LUCIDE_ICON } from '../utils/chat-shell-icons.ts'
 import { animateMenuFade } from '../utils/motion.ts'
 import { debounce } from '../utils/debounce.ts'
 import {
@@ -27,7 +26,7 @@ import {
   settingsModalContentStyle,
   settingsModalInputHintStyle,
 } from './styles/chat-shell/sidebar-styles.ts'
-import { LucideIcon } from './chat-shell/lucide-icon.tsx'
+import { Icon } from './icons.tsx'
 import { AccountPane } from './settings-account-pane.tsx'
 import { PasswordPane } from './settings-password-pane.tsx'
 import { LlmPane, type LlmConfigFormState } from './settings-llm-pane.tsx'
@@ -53,18 +52,18 @@ type ActivePane = 'account' | 'password' | 'llm'
 type NavItem = {
   id: ActivePane
   label: string
-  icon: 'profile' | 'key' | 'sparkles'
+  icon: 'User' | 'Key' | 'Sparkles'
   synonyms: string[]
   adminOnly?: boolean
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'account', label: 'Account', icon: 'profile', synonyms: ['profile', 'email', 'name'] },
-  { id: 'password', label: 'Password', icon: 'key', synonyms: ['pass', 'security'] },
+  { id: 'account', label: 'Account', icon: 'User', synonyms: ['profile', 'email', 'name'] },
+  { id: 'password', label: 'Password', icon: 'Key', synonyms: ['pass', 'security'] },
   {
     id: 'llm',
     label: 'LLM / API',
-    icon: 'sparkles',
+    icon: 'Sparkles',
     synonyms: ['api', 'key', 'model', 'endpoint', 'openai'],
     adminOnly: true,
   },
@@ -392,10 +391,10 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
                 aria-label="Close settings"
                 mix={[settingsModalCloseStyle, on('click', closeModal)]}
               >
-                <LucideIcon icon={SHELL_LUCIDE_ICON.close} size={20} strokeWidth={1.75} />
+                <Icon name="X" size={20} />
               </button>
               <div mix={settingsModalSearchStyle}>
-                <LucideIcon icon={SHELL_LUCIDE_ICON.search} size={16} strokeWidth={1.75} />
+                <Icon name="Search" size={16} />
                 <label htmlFor="settings-search" mix={settingsModalSrOnlyStyle}>
                   Search settings
                 </label>
@@ -426,7 +425,7 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
                       }),
                     ]}
                   >
-                    <LucideIcon icon={SHELL_LUCIDE_ICON[item.icon]} size={18} strokeWidth={1.75} />
+                    <Icon name={item.icon} size={18} />
                     {item.label}
                   </button>
                 ))}

@@ -170,11 +170,13 @@ export const libraryFooterControlsStyle = css({
 })
 
 export const libraryRowsPerPageStyle = css({
+  position: 'relative',
   display: 'inline-flex',
   alignItems: 'center',
   gap: '8px',
   color: 'var(--home-muted)',
   fontSize: '13px',
+  '& > svg': { position: 'absolute', right: '9px', pointerEvents: 'none' },
 })
 
 export const librarySelectStyle = css({
@@ -184,8 +186,7 @@ export const librarySelectStyle = css({
   padding: '0 28px 0 10px',
   borderRadius: '6px',
   border: '1px solid var(--home-border-strong)',
-  background:
-    'var(--home-surface) url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23666\' stroke-width=\'2\'%3E%3Cpath d=\'m6 9 6 6 6-6\'/%3E%3C/svg%3E") no-repeat right 8px center',
+  background: 'var(--home-surface)',
   color: 'var(--home-fg)',
   font: 'inherit',
   fontSize: '13px',
@@ -223,6 +224,8 @@ export const libraryPageButtonStyle = css({
   gap: '4px',
   whiteSpace: 'nowrap',
   flexShrink: 0,
+  // Match the advance of the previous 13px text chevrons.
+  '& > svg': { marginInline: '-2px' },
   transition: 'background-color 120ms var(--home-ease-out), border-color 120ms var(--home-ease-out)',
   '&:hover:not(:disabled), &:focus-visible:not(:disabled)': {
     background: 'var(--home-surface)',

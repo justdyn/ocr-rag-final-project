@@ -7,7 +7,6 @@
 import { on, ref, type Handle } from 'remix/component'
 
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import { SHELL_LUCIDE_ICON } from '../utils/chat-shell-icons.ts'
 import { animateMenuFade } from '../utils/motion.ts'
 import { debounce } from '../utils/debounce.ts'
 import type { ConversationSummary } from '../utils/chat-types.ts'
@@ -26,7 +25,7 @@ import {
   settingsModalCloseStyle,
   settingsModalInputHintStyle,
 } from './styles/chat-shell/sidebar-styles.ts'
-import { LucideIcon } from './chat-shell/lucide-icon.tsx'
+import { Icon } from './icons.tsx'
 
 export interface ConversationSearchModalProps {
   conversations: ConversationSummary[]
@@ -174,7 +173,7 @@ export function ConversationSearchModal(handle: Handle<ConversationSearchModalPr
 
           <div mix={conversationSearchHeaderStyle}>
             <div mix={conversationSearchFieldStyle}>
-              <LucideIcon icon={SHELL_LUCIDE_ICON.search} size={16} strokeWidth={1.75} />
+              <Icon name="Search" size={16} />
               <label htmlFor="conversation-search" mix={settingsModalSrOnlyStyle}>
                 {SHELL_COPY.conversationSearchLabel}
               </label>
@@ -197,7 +196,7 @@ export function ConversationSearchModal(handle: Handle<ConversationSearchModalPr
               aria-label="Close search"
               mix={[settingsModalCloseStyle, on('click', closeModal)]}
             >
-              <LucideIcon icon={SHELL_LUCIDE_ICON.close} size={20} strokeWidth={1.75} />
+              <Icon name="X" size={20} />
             </button>
           </div>
 
@@ -221,7 +220,7 @@ export function ConversationSearchModal(handle: Handle<ConversationSearchModalPr
                   }),
                 ]}
               >
-                <LucideIcon icon={SHELL_LUCIDE_ICON.chatBubble} size={18} strokeWidth={1.75} />
+                <Icon name="Chat" size={18} />
                 <span mix={conversationSearchItemLabelStyle}>{conversationLabel(row)}</span>
               </a>
             ))}

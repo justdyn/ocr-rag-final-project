@@ -5,8 +5,6 @@ import { clientEntry, on, ref, type Handle, type SerializableProps } from 'remix
 
 import { routes } from '../routes.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import { SHELL_LUCIDE_ICON } from '../utils/chat-shell-icons.ts'
-import type { ShellNavItem } from '../utils/chat-shell-nav.ts'
 import {
   defaultSidebarOpen,
   SIDEBAR_MOBILE_QUERY,
@@ -42,7 +40,7 @@ import {
   sidebarSectionLabelStyle,
 } from './styles/chat-shell/sidebar-styles.ts'
 import { TenshoSvg } from './tensho-svg.tsx'
-import { LucideIcon } from './chat-shell/lucide-icon.tsx'
+import { Icon } from './icons.tsx'
 import {
   accountAvatar,
   accountAvatarStyle,
@@ -57,7 +55,7 @@ import {
 import { SettingsModal } from './settings-modal.tsx'
 import { ConversationSearchModal } from './conversation-search-modal.tsx'
 import { SidebarCta } from './chat-shell/sidebar-cta.tsx'
-import { SidebarNavItem } from './chat-shell/sidebar-nav-item.tsx'
+import { SidebarNavItem, type ShellNavItem } from './chat-shell/sidebar-nav-item.tsx'
 
 export type ShellActiveNav = 'chat' | 'library' | 'profile' | 'help'
 
@@ -82,14 +80,14 @@ function buildPrimaryNav(
   return [
     {
       href: routes.home.href(),
-      icon: SHELL_LUCIDE_ICON.newChat,
+      icon: 'ComposeEditSquare',
       label: SHELL_COPY.newChat,
       active: activeNav === 'chat' && (!authenticated || !activeConversationId),
       resetChatOnSamePath: true,
     },
     {
       href: routes.library.index.href(),
-      icon: SHELL_LUCIDE_ICON.library,
+      icon: 'BookOpen',
       label: SHELL_COPY.library,
       active: activeNav === 'library',
     },
@@ -333,11 +331,10 @@ export const ChatSidebar = clientEntry(
             }),
           ]}
         >
-          <LucideIcon
+          <Icon
             key="hdr-search"
-            icon={SHELL_LUCIDE_ICON.search}
+            name="Search"
             size={20}
-            strokeWidth={1.75}
           />
         </button>
       )
@@ -355,11 +352,10 @@ export const ChatSidebar = clientEntry(
             }),
           ]}
         >
-          <LucideIcon
+          <Icon
             key={isOpen ? 'hdr-close' : 'hdr-open'}
-            icon={isOpen ? SHELL_LUCIDE_ICON.sidebarClose : SHELL_LUCIDE_ICON.sidebarOpen}
+            name={isOpen ? 'SidebarCollapseLeft' : 'SidebarOpenLeft'}
             size={20}
-            strokeWidth={1.75}
           />
         </button>
       )
@@ -524,7 +520,7 @@ export const ChatSidebar = clientEntry(
               >
                 <SidebarNavItem
                   href={routes.login.index.href()}
-                  icon={SHELL_LUCIDE_ICON.settings}
+                  icon="Settings"
                   label={SHELL_COPY.login}
                 />
               </nav>

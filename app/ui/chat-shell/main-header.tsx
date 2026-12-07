@@ -7,10 +7,6 @@ import { navigate, on, type Handle, type RemixNode } from 'remix/component'
 
 import { routes } from '../../routes.ts'
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
-import {
-  SHELL_LUCIDE_ICON,
-  type ShellLucideIconKey,
-} from '../../utils/chat-shell-icons.ts'
 import { prefersReducedMotion } from '../../utils/motion.ts'
 import { dispatchSidebarOpen } from '../../utils/chat-shell-sidebar.ts'
 import {
@@ -24,7 +20,7 @@ import {
   primaryPillStyle,
   secondaryPillStyle,
 } from '../styles/chat-shell/main-styles.ts'
-import { LucideIcon } from './lucide-icon.tsx'
+import { Icon, type IconName } from '../icons.tsx'
 
 export type ShellMainHeaderProps = {
   authenticated?: boolean
@@ -37,7 +33,7 @@ export type ShellMainHeaderProps = {
   /** Serializable trailing action (clientEntry-safe). Profile Edit, etc. */
   trailingActionHref?: string | null
   trailingActionLabel?: string | null
-  trailingActionIcon?: ShellLucideIconKey | null
+  trailingActionIcon?: IconName | null
 }
 
 export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
@@ -56,11 +52,7 @@ export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
     let glass = glassChrome ? 'true' : undefined
     let trailingHref = trailingActionHref?.trim() || ''
     let trailingLabel = trailingActionLabel?.trim() || ''
-    let trailingIconKey = trailingActionIcon
-    let trailingIcon =
-      trailingIconKey && trailingIconKey in SHELL_LUCIDE_ICON
-        ? SHELL_LUCIDE_ICON[trailingIconKey]
-        : null
+    let trailingIcon = trailingActionIcon
     let showTrailing =
       authenticated && trailingHref.length > 0 && trailingLabel.length > 0
 
@@ -78,7 +70,7 @@ export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
               }),
             ]}
           >
-            <LucideIcon icon={SHELL_LUCIDE_ICON.sidebarOpen} size={20} strokeWidth={1.75} />
+            <Icon name="SidebarOpenLeft" size={20} />
           </button>
           {modelControl ? (
             modelControl
@@ -95,7 +87,7 @@ export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
               data-glass={glass}
             >
               <span mix={modelNameStyle}>{SHELL_COPY.modelName}</span>
-              <LucideIcon icon={SHELL_LUCIDE_ICON.chevron} size={16} strokeWidth={1.75} />
+              <Icon name="ChevronDown" size={16} />
             </button>
           )}
         </div>
@@ -112,7 +104,7 @@ export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
           <div mix={headerActionsStyle}>
             <a href={trailingHref} aria-label={trailingLabel} mix={[
               headerTrailingPillStyle,
-              trailingIconKey === 'close' && on('click', async (event) => {
+              trailingIcon === 'X' && on('click', async (event) => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                 event.preventDefault()
                 if (closing) return
@@ -129,9 +121,9 @@ export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
               }),
             ]}>
               {trailingIcon ? (
-                <LucideIcon icon={trailingIcon} size={14} strokeWidth={2} />
+                <Icon name={trailingIcon} size={14} />
               ) : null}
-              {trailingIconKey === 'close' ? null : trailingLabel}
+              {trailingIcon === 'X' ? null : trailingLabel}
             </a>
           </div>
         ) : null}
