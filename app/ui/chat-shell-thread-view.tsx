@@ -1,7 +1,9 @@
 import { ref } from 'remix/component'
 import { ChatDockControls } from './chat-dock-controls.tsx'
 import { ChatMessageBubble } from './chat-message-bubble.tsx'
+import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 import { ChatHero } from './chat-shell/chat-hero.tsx'
+import { renderSpjDraftDialog } from './chat-shell/spj-draft-dialog.tsx'
 import { ShellMainHeader } from './chat-shell/main-header.tsx'
 import {
   ChatModelSelector,
@@ -52,6 +54,11 @@ export function renderChatShellThread({
   onScrollFabRef,
   onGeneratingRef,
   onDotRef,
+  spjDraft,
+  spjDraftOpener,
+  onSpjDraftOpen,
+  onSpjDraftClose,
+  onSpjGenerated,
 }: {
   authenticated: boolean
   messages: ChatMessage[]
@@ -77,6 +84,11 @@ export function renderChatShellThread({
   onScrollFabRef: (el: HTMLElement | null) => void
   onGeneratingRef: (el: HTMLElement | null) => void
   onDotRef: (index: number, el: HTMLElement | null) => void
+  spjDraft: SpjDraftSerializable | null
+  spjDraftOpener: HTMLElement | null
+  onSpjDraftOpen: (draft: SpjDraftSerializable, opener: HTMLButtonElement) => void
+  onSpjDraftClose: () => void
+  onSpjGenerated: (message: ChatMessage) => void
 }) {
   let inChatMode =
     authenticated &&
@@ -94,6 +106,7 @@ export function renderChatShellThread({
       resetGeneration={composerReset}
       onSend={sendQuery}
       onScopeReady={onScopeReady}
+      onSpjDraftOpen={onSpjDraftOpen}
     />
   )
 
@@ -195,6 +208,7 @@ export function renderChatShellThread({
           </div>
         </div>
       </div>
+      {renderSpjDraftDialog({ draft: spjDraft, opener: spjDraftOpener, onClose: onSpjDraftClose, onGenerated: onSpjGenerated })}
     </div>
   )
 }

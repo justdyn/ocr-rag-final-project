@@ -124,6 +124,19 @@ class LastConversationScope(BaseModel):
     knowledge_name: str
 
 
+class SpjOutputFile(BaseModel):
+    kind: str
+    filename: str
+    size: int
+    href: str
+
+
+class SpjOutputPayload(BaseModel):
+    id: str
+    version: int
+    files: list[SpjOutputFile]
+
+
 class MessageResponse(BaseModel):
     id: str
     conversation_id: str
@@ -132,6 +145,8 @@ class MessageResponse(BaseModel):
     sources: list[dict[str, Any]] | dict[str, Any] | None = None
     # Attachment snapshot for user turns (additive — None for assistant/legacy rows).
     attachments: list[dict[str, Any]] | None = None
+    # Additive: versioned SPJ package on assistant turns that delivered one, else None.
+    spj_output: SpjOutputPayload | None = None
     created_at: int
 
     model_config = {"from_attributes": True}

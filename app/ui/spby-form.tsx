@@ -1,12 +1,9 @@
 import { css, on, ref, type Handle } from 'remix/component'
 
+import { calendarDate, spbyFields } from '../utils/spby-fields.ts'
 import type { SpjDetails } from './spj-package-fields.tsx'
 import { spjReviewConfirmStyle, spjReviewDownloadStyle } from './styles/spj/spj-review-styles.ts'
 
-export const spbyFields = [
-  ['date', 'Tanggal SPBY'], ['payee', 'Kepada'],
-  ['purpose', 'Untuk pembayaran'], ['recipient_nip', 'NIP penerima'],
-] as const
 const spbyEditFields = [...spbyFields, ['mak', 'Kegiatan / Output / MAK']] as const
 
 type Props = {
@@ -30,19 +27,6 @@ const formStyle = css({
   '& input:focus-visible, & textarea:focus-visible': { outline: '2px solid var(--home-fg)', outlineOffset: '2px' },
 })
 const actionsStyle = css({ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px' })
-
-const indonesianMonths = 'januari februari maret april mei juni juli agustus september oktober november desember'.split(' ')
-
-function calendarDate(value: string): string {
-  const words = /^(\d{1,2})\s+([a-z]+)\s+(\d{4})$/i.exec(value.trim())
-  const month = words ? indonesianMonths.indexOf(words[2].toLowerCase()) + 1 : 0
-  const iso = words && month
-    ? `${words[3]}-${String(month).padStart(2, '0')}-${words[1].padStart(2, '0')}`
-    : value.trim()
-  if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(iso)) return ''
-  const date = new Date(iso)
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : ''
-}
 
 export function SpbyForm(handle: Handle<Props>) {
   const values = handle.props.document

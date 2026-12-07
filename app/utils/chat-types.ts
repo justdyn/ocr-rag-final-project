@@ -29,6 +29,12 @@ export type ChatAttachment = {
   text_excerpt: string | null
 }
 
+export type SpjOutput = {
+  id: string
+  version: number
+  files: { kind: 'xlsx' | 'docx' | 'pdf'; filename: string; size: number; href: string }[]
+}
+
 export type ChatMessage = {
   /** Client-local id for stable list keys (stable across streaming updates). */
   localId: string
@@ -37,6 +43,7 @@ export type ChatMessage = {
   sources: ChatSource[]
   /** Send-time attachment snapshot (user turns only). */
   attachments?: ChatAttachment[]
+  spj_output?: SpjOutput | null
   /** Set when the assistant turn finished (or failed after partial text). */
   incomplete?: boolean
   /** Server message id from `done` when available. */
@@ -79,6 +86,7 @@ export type PersistedMessage = {
   sources: unknown
   /** Attachment snapshot JSON (None → null on assistant/legacy rows). */
   attachments?: unknown
+  spj_output?: SpjOutput | null
   created_at: number
 }
 
@@ -147,6 +155,7 @@ export function messagesFromPersisted(rows: PersistedMessage[]): ChatMessage[] {
       content: row.content,
       sources,
       attachments: attachments.length > 0 ? attachments : undefined,
+      spj_output: row.spj_output ?? null,
       incomplete: incomplete || undefined,
       messageId: row.role === 'assistant' ? row.id : undefined,
     })

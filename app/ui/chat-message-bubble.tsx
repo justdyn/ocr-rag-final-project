@@ -5,6 +5,7 @@
 import { on, type Handle } from 'remix/component'
 
 import { ChatMessageAttachments } from './chat-message-attachments.tsx'
+import { ChatFileCards } from './chat-file-cards.tsx'
 import { ChatCitationReveal } from './chat-citation-reveal.tsx'
 import { MarkdownRender, type MarkdownRenderProps } from './markdown-render.tsx'
 import { sourceByCitationId } from '../utils/chat-citations.ts'
@@ -71,6 +72,7 @@ export function ChatMessageBubble(handle: Handle<ChatMessageBubbleProps>) {
           {message.incomplete ? (
             <span className="sr-only"> (response incomplete)</span>
           ) : null}
+          {message.spj_output ? <ChatFileCards output={message.spj_output} /> : null}
         </div>
         <div className="assistant-response-actions">
           {message.content && !streaming ? (

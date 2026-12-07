@@ -142,6 +142,23 @@ describe('conversation-search-modal component', () => {
     view.cleanup()
   })
 
+  it('Escape calls onClose; body scroll is locked while open and restored on cleanup', async () => {
+    let closed = 0
+    let body = dom.document.body as unknown as { style: { overflow: string } }
+    body.style.overflow = 'auto'
+    let view = render(<ConversationSearchModal {...makeProps({ onClose: () => { closed++ } } as never)} />)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(body.style.overflow, 'hidden', 'scroll locked after mount')
+
+    let escape = new dom.Event('keydown', { bubbles: true })
+    Object.assign(escape, { key: 'Escape' }) // linkedom has no KeyboardEvent
+    dom.window.dispatchEvent(escape)
+    assert.equal(closed, 1, 'Escape closes')
+
+    view.cleanup()
+    assert.equal(body.style.overflow, '', 'scroll lock released on teardown (same as before extraction)')
+  })
+
   it('dialog chrome: role=dialog, aria-modal, search input present with label', () => {
     let view = render(<ConversationSearchModal {...makeProps()} />)
     let root = view.$('div')!

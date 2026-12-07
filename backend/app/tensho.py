@@ -22,6 +22,7 @@ from app.routers import (
     profile,
     query,
     spj,
+    spj_outputs,
 )
 
 
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
     application.include_router(chat.router)
     application.include_router(models.router)
     application.include_router(spj.router)
+    application.include_router(spj_outputs.router)
     application.include_router(admin.router)
     return application
 

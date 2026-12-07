@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.conversation import Conversation
 from app.models.knowledge import Knowledge
 from app.models.message import Message
+from app.services.spj_outputs import outputs_by_message
 from app.schemas.chat import (
     ConversationSummary,
     KnowledgeConversationItem,
@@ -204,6 +205,7 @@ async def list_messages_for_conversation(
         )
     ).all()
 
+    outputs = await outputs_by_message(db, [row.id for row in rows if row.role == "assistant"])
     return [
         MessageResponse(
             id=row.id,
@@ -212,6 +214,7 @@ async def list_messages_for_conversation(
             content=row.content,
             sources=row.sources,
             attachments=row.attachments,
+            spj_output=outputs.get(row.id),
             created_at=row.created_at,
         )
         for row in rows

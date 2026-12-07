@@ -99,3 +99,18 @@ describe('messagesFromPersisted — attachments', () => {
     assert.equal(messages[0].attachments, undefined)
   })
 })
+
+describe('messagesFromPersisted — SPJ outputs', () => {
+  it('keeps hydrated assistant outputs available to chat file cards', () => {
+    let output = { id: 'o1', version: 2, files: [
+      { kind: 'xlsx' as const, filename: 'SPBY-v2.xlsx', size: 120, href: '/api/spj/outputs/o1/files/xlsx' },
+      { kind: 'docx' as const, filename: 'SPJ-v2.docx', size: 130, href: '/api/spj/outputs/o1/files/docx' },
+      { kind: 'pdf' as const, filename: 'Draft-SPJ-v2.pdf', size: 140, href: '/api/spj/outputs/o1/files/pdf' },
+    ] }
+    let [message] = messagesFromPersisted([{
+      id: 'm1', conversation_id: 'c1', role: 'assistant', content: 'Draft ready', sources: [],
+      spj_output: output, created_at: 1,
+    }])
+    assert.deepEqual(message.spj_output, output)
+  })
+})

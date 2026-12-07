@@ -4,6 +4,7 @@ import { routes } from '../routes.ts'
 import { postAddKnowledgeFileJson } from '../utils/composer-knowledge-client.ts'
 import { validateClientUpload } from '../utils/file-errors.ts'
 import { postLibraryUpload } from '../utils/file-upload-client.ts'
+import { photoSlots, type SpjEvidence, type SpjPhotoGroup, type SpjPhotoSlot } from '../utils/spj-photo-roles.ts'
 import { spjReviewDownloadStyle } from './styles/spj/spj-review-styles.ts'
 
 const details = {
@@ -26,17 +27,6 @@ const details = {
 } as const
 
 export type SpjDetails = Partial<Record<keyof typeof details, string>>
-export type SpjEvidence = { id: string; name: string; receipt_hint?: boolean }
-export type SpjPhotoGroup = {
-  date?: string
-  program?: string
-  vendor?: string
-  store_photo?: string
-  goods_photo?: string
-}
-export const photoSlots = [['store_photo', 'Foto Toko'], ['goods_photo', 'Foto Barang']] as const
-export type SpjPhotoSlot = typeof photoSlots[number][0]
-
 const gridStyle = css({
   containerType: 'inline-size',
   minWidth: 0,
@@ -117,14 +107,6 @@ type PackageProps = {
   onPhoto: (index: number, slot: SpjPhotoSlot, file: File) => void
   onGroups: (groups: SpjPhotoGroup[]) => void
   onGroup: (index: number, change: Partial<SpjPhotoGroup>) => void
-}
-
-export function matchPhotoRoles(groups: SpjPhotoGroup[], roles: Record<string, string>) {
-  return groups.map((group) => ({
-    ...group,
-    store_photo: roles[group.store_photo ?? ''] === 'store_photo' ? group.store_photo : '',
-    goods_photo: roles[group.goods_photo ?? ''] === 'goods_photo' ? group.goods_photo : '',
-  }))
 }
 
 export async function attachSpjEvidence(file: File, knowledgeId: string) {
