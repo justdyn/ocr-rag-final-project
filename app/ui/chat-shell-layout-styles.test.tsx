@@ -59,6 +59,7 @@ let {
   chatScrollRegionStyle,
   chatThreadStyle,
   composerDockStyle,
+  emptyStageStyle,
   mainContentWideStyle,
   mainHeaderStyle,
   mainStyle,
@@ -176,24 +177,22 @@ describe('chat shell — viewport-bound layout contract', () => {
     let region = regionView.$('div')
     assert.ok(region, 'region element exists')
     let regionText = joinedRuleText(region)
+    assert.match(regionText, /data-empty="true"[\s\S]*?padding-bottom:\s*10vh/)
+    assert.match(regionText, /data-empty="true"[\s\S]*?justify-content:\s*safe center/)
     assert.match(
       regionText,
       /flex:\s*1 1 auto/,
       `in-thread: region grows, dock stays bottom, got: ${regionText}`,
     )
-    assert.match(regionText, /data-empty="true"\] > :first-child[\s\S]*?margin-top:\s*auto/)
+    assert.doesNotMatch(regionText, /margin-top:\s*auto/)
     regionView.cleanup()
 
-    // Dock: empty carries the paired bottom auto-margin; base stays margin-free.
     let dockView = render(<div mix={composerDockStyle} />)
     let dock = dockView.$('div')
     assert.ok(dock, 'dock element exists')
     let dockText = joinedRuleText(dock)
-    assert.match(
-      dockText,
-      /data-empty="true"[\s\S]*?margin-bottom:\s*auto/,
-      `empty: dock auto-margin centers the hero+dock cluster, got: ${dockText}`,
-    )
+    assert.match(dockText, /data-empty="true"[\s\S]*?margin-top:\s*40px/)
+    assert.doesNotMatch(dockText, /margin-bottom:\s*auto/)
     assert.match(dockText, /data-empty="false"\]\s*\{[^{}]*position:\s*sticky[^{}]*bottom:\s*0/)
     let dockBase = dockText.split('[data-empty')[0]
     assert.doesNotMatch(
@@ -207,6 +206,30 @@ describe('chat shell — viewport-bound layout contract', () => {
       `base dock keeps a 20px bottom inset so the composer is not cramped, got: ${dockBase}`,
     )
     dockView.cleanup()
+
+    let stageView = render(<div mix={emptyStageStyle} />)
+    let stage = stageView.$('div')!
+    let stageText = joinedRuleText(stage)
+    assert.match(stageText, /display:\s*flex/)
+    assert.match(stageText, /justify-content:\s*center/)
+    stageView.cleanup()
+  })
+
+  it('composer multiline grid orders attachments, full-width textarea, then action row', async () => {
+    let { composerActionsStyle, composerIconBtnStyle, composerInputStyle, composerPillStyle } =
+      await import('./styles/chat-shell/composer-styles.ts')
+    let pillView = render(<form mix={composerPillStyle} data-multiline="true">
+      <div data-composer-attachments="" />
+      <button mix={composerIconBtnStyle} />
+      <textarea name="message" mix={composerInputStyle} />
+      <div mix={composerActionsStyle} />
+    </form>)
+    let pill = pillView.$('form')!
+    let text = joinedRuleText(pill)
+    assert.match(text, /\[data-composer-attachments\][\s\S]*?grid-row:\s*1/)
+    assert.match(text, /:is\(\[data-multiline="true"\][\s\S]*?textarea\[name="message"\]\s*\{[\s\S]*?grid-column:\s*1\s*\/\s*-1[\s\S]*?grid-row:\s*2/)
+    assert.match(text, /:is\(\[data-multiline="true"\][\s\S]*?> button[\s\S]*?grid-row:\s*3/)
+    pillView.cleanup()
   })
 
   it('in-thread scroll region reserves space for the short fade', () => {
@@ -255,7 +278,7 @@ describe('chat shell — viewport-bound layout contract', () => {
     dockView.cleanup()
   })
 
-  it('composer pill uses the glass fill with an opaque fallback', async () => {
+  it('composer pill keeps its solid white fill independent of scroll', async () => {
     let { composerPillStyle } = await import('./styles/chat-shell/composer-styles.ts')
     let view = render(<div mix={composerPillStyle} />)
     let pill = view.$('div')
@@ -268,8 +291,8 @@ describe('chat shell — viewport-bound layout contract', () => {
     )
     assert.match(
       text,
-      /background-color:\s*var\(--chat-glass-fill,\s*var\(--home-bg\)\)/,
-      `pill falls back to the page surface, got: ${text}`,
+      /background-color:\s*var\(--home-bg\)/,
+      `pill uses the specified white surface, got: ${text}`,
     )
     view.cleanup()
   })
@@ -405,34 +428,13 @@ describe('chat shell — viewport-bound layout contract', () => {
     view.cleanup()
   })
 
-  it('model picker open lifts header above dock and hides the composer dock', () => {
-    let mainView = render(<div mix={mainStyle} data-model-picker-open="true" />)
-    let main = mainView.$('div')
-    assert.ok(main, 'main element exists')
-    let mainText = joinedRuleText(main)
-    assert.match(
-      mainText,
-      /data-model-picker-open="true"[\s\S]*?>\s*header[\s\S]*?z-index:\s*5/,
-      `picker open raises header above dock (z 3), got: ${mainText}`,
-    )
-    assert.match(
-      mainText,
-      /data-model-picker-open="true"[\s\S]*?data-composer-dock[\s\S]*?visibility:\s*hidden/,
-      `picker open hides dock without unmounting, got: ${mainText}`,
-    )
-    assert.match(
-      mainText,
-      /data-model-picker-open="true"[\s\S]*?data-composer-dock[\s\S]*?pointer-events:\s*none/,
-      `picker open makes dock non-interactive, got: ${mainText}`,
-    )
-    mainView.cleanup()
-
+  it('settings model list fits the viewport', () => {
     let listView = render(<div mix={modelListStyle} />)
     let listRule = ruleFor(listView.$('div'))
     assert.match(
       listRule,
       /max-height:\s*min\(280px,\s*calc\(100dvh/,
-      `model list clamps to viewport under the header, got: ${listRule}`,
+      `model list clamps to viewport, got: ${listRule}`,
     )
     listView.cleanup()
   })

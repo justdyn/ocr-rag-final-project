@@ -36,23 +36,14 @@ import {
   postLibraryUpload,
 } from '../utils/file-upload-client.ts'
 import { bindFilesToChatKnowledge } from '../utils/implicit-knowledge.ts'
-import { animatePress } from '../utils/motion.ts'
 import { createProgressThrottle } from '../utils/upload-progress.ts'
-import { Icon } from './icons.tsx'
+import { ComposerInput } from './chat-shell/composer-input.tsx'
 import { ComposerAttachmentPreview } from './chat-shell/composer-attachment-preview.tsx'
 import { ComposerAttachmentStrip } from './chat-shell/composer-attachment-strip.tsx'
 import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 import {
-  composerActionPillStyle,
-  composerActionsStyle,
   composerFeedbackStyle,
-  composerFormStyle,
-  composerIconBtnStyle,
-  composerInputStyle,
-  composerInputWrapStyle,
-  composerPillStyle,
   composerSectionStyle,
-  sendButtonStyle,
 } from './styles/chat-shell/composer-styles.ts'
 
 export type ChatShellComposerProps = {
@@ -429,8 +420,35 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
             }),
           ]}
         />
-        <div mix={composerPillStyle} class="chat-scroll-glass">
-          {attachments.length > 0 ? (
+        <ComposerInput
+          draft={draft}
+          streaming={handle.props.streaming}
+          uploadPending={attachPending}
+          uploading={uploading}
+          onInput={(value) => {
+            draft = value
+            handle.update()
+          }}
+          onAttach={() => {
+            if (!handle.props.authenticated) {
+              window.location.href = routes.login.index.href()
+              return
+            }
+            fileInputEl?.click()
+          }}
+          onSend={() => {
+            let query = draft.trim()
+            if (!query || handle.props.streaming || attachPending) return
+            let sent = sentAttachmentsFrom(attachments)
+            draft = ''
+            releaseDraftStrip()
+            handle.update()
+            handle.props.onSend(query, sent)
+          }}
+          onSpjDraft={handle.props.authenticated && handle.props.conversationId && (sessionKnowledgeId ?? handle.props.knowledgeId)
+            ? handleSpjDraft : undefined}
+          spjDraftLoading={spjDraftLoading}
+          attachments={attachments.length > 0 ? (
             <ComposerAttachmentStrip
               attachments={attachments}
               progressOf={progressOf}
@@ -439,100 +457,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
               onPreview={openPreview}
             />
           ) : null}
-          <form
-            mix={[
-              composerFormStyle,
-              on('submit', (event) => {
-                event.preventDefault()
-                let query = draft.trim()
-                if (!query) return
-                // Snapshot the ready files BEFORE releaseDraftStrip empties `attachments`.
-                let sent = sentAttachmentsFrom(attachments)
-                draft = ''
-                releaseDraftStrip()
-                handle.update()
-                handle.props.onSend(query, sent)
-              }),
-            ]}
-          >
-            <button
-              type="button"
-              aria-label={SHELL_COPY.attachFile}
-              disabled={uploading}
-              mix={[
-                composerIconBtnStyle,
-                on('click', () => {
-                  if (!handle.props.authenticated) {
-                    window.location.href = routes.login.index.href()
-                    return
-                  }
-                  fileInputEl?.click()
-                }),
-              ]}
-            >
-              <Icon name="PlusComposer" />
-            </button>
-            <label mix={composerInputWrapStyle}>
-              <span className="sr-only">Message</span>
-              <textarea
-                name="message"
-                rows={1}
-                disabled={handle.props.streaming}
-                placeholder={SHELL_COPY.composerPlaceholder}
-                value={draft}
-                mix={[
-                  composerInputStyle,
-                  on('input', (event) => {
-                    draft = event.currentTarget.value
-                    handle.update()
-                  }),
-                  on('keydown', (event) => {
-                    if (event.key === 'Enter' && !event.shiftKey) {
-                      event.preventDefault()
-                      let query = draft.trim()
-                      if (!query || handle.props.streaming || attachPending) return
-                      // Snapshot the ready files BEFORE releaseDraftStrip empties `attachments`.
-                      let sent = sentAttachmentsFrom(attachments)
-                      draft = ''
-                      releaseDraftStrip()
-                      handle.update()
-                      handle.props.onSend(query, sent)
-                    }
-                  }),
-                ]}
-              />
-            </label>
-            <div mix={composerActionsStyle}>
-              {handle.props.authenticated && handle.props.conversationId && (sessionKnowledgeId ?? handle.props.knowledgeId) ? (
-                <button
-                  type="button"
-                  disabled={spjDraftLoading}
-                  mix={[
-                    composerActionPillStyle,
-                    on('click', (event) => {
-                      void handleSpjDraft(event.currentTarget)
-                    }),
-                  ]}
-                >
-                  {spjDraftLoading ? 'Creating…' : SHELL_COPY.spjDraftAction}
-                </button>
-              ) : null}
-              <button
-                type="submit"
-                aria-label="Send message"
-                disabled={handle.props.streaming || draft.trim().length === 0 || attachPending}
-                mix={[
-                  sendButtonStyle,
-                  on('click', (event) => {
-                    animatePress(event.currentTarget)
-                  }),
-                ]}
-              >
-                <Icon name="ArrowUp" />
-              </button>
-            </div>
-          </form>
-        </div>
+        />
         {uploadNotice ? (
           <p mix={composerFeedbackStyle} role="alert">
             {uploadNotice.text}

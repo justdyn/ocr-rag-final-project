@@ -32,7 +32,7 @@ export const ChatShellContentHeader = clientEntry(
       return (
         <ShellMainHeader
           authenticated={authenticated}
-          knowledgeName={knowledgeName}
+          title={knowledgeName}
           glassChrome={glassChrome}
           trailingActionHref={trailingActionHref}
           trailingActionLabel={trailingActionLabel}

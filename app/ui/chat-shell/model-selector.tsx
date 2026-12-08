@@ -1,7 +1,4 @@
-/**
- * Header generalist LLM picker — debounced search + lazy-loaded list (MS-7).
- * Nested inside chat-shell-main-panel clientEntry (closures OK; not a clientEntry).
- */
+/** Settings model picker with debounced search and paginated results. */
 import { on, ref, type Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
@@ -21,14 +18,11 @@ import { Icon } from '../icons.tsx'
 export type ModelOption = { id: string; name: string }
 
 export type ChatModelSelectorProps = {
-  glassChrome?: boolean
+  labelledBy?: string
   selectedModelId: string | null
   selectedModelLabel: string
   onSelect: (model: ModelOption) => void
-  /** Fired when catalog reports server default and/or resolves a display name. */
-  onCatalogHint?: (model: ModelOption) => void
-  /** Lets the main panel hide the composer while the picker owns the viewport. */
-  onOpenChange?: (open: boolean) => void
+  onLoadError?: () => void
 }
 
 type ModelsApiPage = {
@@ -48,11 +42,13 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
   let listEl: HTMLElement | null = null
   let searchEl: HTMLInputElement | null = null
   let defaultModel: string | null = null
-  let defaultAnnounced = false
   let activeQuery = ''
-  let hydrated = false
+  let request: AbortController | null = null
+  let trigger: HTMLButtonElement | null = null
 
   let runSearch = debounce((q: string) => {
+    request?.abort()
+    loading = false
     activeQuery = q
     items = []
     nextOffset = 0
@@ -64,26 +60,13 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
 
   handle.signal.addEventListener('abort', () => {
     runSearch.cancel()
+    request?.abort()
   })
 
-  function announceCatalogHints(batch: ModelOption[]) {
-    if (!defaultAnnounced && defaultModel) {
-      defaultAnnounced = true
-      let named = batch.find((item) => item.id === defaultModel)
-      handle.props.onCatalogHint?.({
-        id: defaultModel,
-        name: named?.name || defaultModel,
-      })
-    }
-    let selectedId = handle.props.selectedModelId
-    if (selectedId) {
-      let named = batch.find((item) => item.id === selectedId)
-      if (named) handle.props.onCatalogHint?.(named)
-    }
-  }
-
   async function loadMore() {
-    if (loading || !hasMore) return
+    if (loading || !hasMore || handle.signal.aborted) return
+    let controller = new AbortController()
+    request = controller
     loading = true
     loadError = null
     handle.update()
@@ -94,12 +77,14 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
       params.set('limit', '40')
       let res = await fetch(`${routes.models.list.href()}?${params.toString()}`, {
         headers: { Accept: 'application/json' },
+        signal: controller.signal,
       })
       if (!res.ok) {
         let body = (await res.json().catch(() => null)) as { error?: string } | null
         throw new Error(body?.error || `Models request failed (${res.status})`)
       }
       let page = (await res.json()) as ModelsApiPage
+      if (controller.signal.aborted) return
       if (typeof page.default_model === 'string' && page.default_model.trim()) {
         defaultModel = page.default_model.trim()
       }
@@ -108,20 +93,22 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
       hasMore = Boolean(page.has_more)
       nextOffset =
         typeof page.next_offset === 'number' ? page.next_offset : hasMore ? items.length : null
-      announceCatalogHints(items)
     } catch (error) {
+      if (controller.signal.aborted) return
+      handle.props.onLoadError?.()
       loadError =
         error instanceof Error ? error.message : 'Could not load models.'
       hasMore = false
     } finally {
-      loading = false
-      handle.update()
+      if (!controller.signal.aborted && !handle.signal.aborted) {
+        loading = false
+        handle.update()
+      }
     }
   }
 
   // Prefetch after hydrate — sync loadMore/update in setup → scheduleUpdate not implemented.
-  if (typeof window !== 'undefined' && !hydrated) {
-    hydrated = true
+  if (typeof window !== 'undefined') {
     handle.queueTask(() => {
       void loadMore()
     })
@@ -130,12 +117,12 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
   function setOpen(next: boolean) {
     if (open === next) return
     open = next
-    handle.props.onOpenChange?.(open)
     handle.update()
   }
 
   function close() {
     setOpen(false)
+    trigger?.focus()
   }
 
   function toggle() {
@@ -163,11 +150,10 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
 
   return () => {
     let {
-      glassChrome = false,
+      labelledBy,
       selectedModelId,
       selectedModelLabel,
     } = handle.props
-    let glass = glassChrome ? 'true' : undefined
     let label =
       selectedModelLabel.trim() ||
       defaultModel ||
@@ -177,22 +163,26 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
       <div mix={modelSelectorWrapStyle} data-open={open ? 'true' : 'false'}>
         <button
           type="button"
-          aria-haspopup="listbox"
           aria-expanded={open ? 'true' : 'false'}
-          aria-label={`Selected model: ${label}`}
-          data-glass={glass}
+          aria-labelledby={labelledBy ? `${labelledBy} settings-llm-model-value` : undefined}
+          aria-label={labelledBy ? undefined : `Selected model: ${label}`}
           mix={[
             modelSelectorStyle,
+            ref((node) => { trigger = node as HTMLButtonElement | null }),
             on('click', () => {
               toggle()
             }),
           ]}
         >
-          <span mix={modelNameStyle}>{label}</span>
+          <span id={labelledBy ? "settings-llm-model-value" : undefined} mix={modelNameStyle}>{label}</span>
           <Icon name="ChevronDown" size={16} />
         </button>
         <div
-          mix={modelDropdownStyle}
+          mix={[modelDropdownStyle, on('keydown', (event) => {
+            if (event.key !== 'Escape') return
+            event.stopPropagation()
+            close()
+          })]}
           data-open={open ? 'true' : 'false'}
           hidden={!open}
         >
@@ -207,11 +197,7 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
                 let value = (event.currentTarget as HTMLInputElement).value
                 runSearch(value)
               }),
-              on('keydown', (event) => {
-                if ((event as KeyboardEvent).key === 'Escape') {
-                  close()
-                }
-              }),
+
             ]}
             placeholder={SHELL_COPY.modelSearchPlaceholder}
             aria-label="Search models"
@@ -227,7 +213,7 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
               }),
             ]}
             data-lenis-prevent=""
-            role="listbox"
+            role="group"
             aria-label="Available models"
           >
             {items.map((item) => {
@@ -235,8 +221,7 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
               return (
                 <button
                   type="button"
-                  role="option"
-                  aria-selected={selected ? 'true' : 'false'}
+                  aria-pressed={selected}
                   data-selected={selected ? 'true' : 'false'}
                   data-model-id={item.id}
                   mix={[

@@ -1,0 +1,96 @@
+import { css } from 'remix/component'
+
+const mobile = '@media (max-width: 767px)'
+
+/** Full-height native scrollport shared by the thread and composer. */
+export const chatScrollRegionStyle = css({
+  display: 'flex',
+  flexDirection: 'column',
+  flex: '1 1 auto',
+  minHeight: 0,
+  width: '100%',
+  overflowY: 'auto',
+  paddingTop: '52px',
+  '&[data-empty="false"]': {
+    rowGap: '24px',
+    '& > :first-child': { flex: '1 0 auto' },
+  },
+  '&[data-empty="true"]': {
+    paddingTop: 0,
+    paddingBottom: '10vh',
+    justifyContent: 'safe center',
+    [mobile]: { paddingTop: '52px', paddingBottom: 0, justifyContent: 'flex-start' },
+  },
+  '&[data-empty="true"] > :first-child': {
+    flexShrink: 0,
+    [mobile]: {
+      flex: '1 0 auto',
+      display: 'grid',
+      alignContent: 'center',
+    },
+  },
+})
+
+/** Centered message / composer column inside the full-bleed scroller or dock. */
+export const chatColumnStyle = css({
+  maxWidth: '768px',
+  width: 'calc(100% - 30px)',
+  margin: '0 auto',
+})
+
+/**
+ * Composer + controls + legal footer — always mounted.
+ * Empty: in flow, centered by the scroll region.
+ * In-thread: sticky inside the scrollport so its native scrollbar stays full-height.
+ */
+export const composerDockStyle = css({
+  flexShrink: 0,
+  width: '100%',
+  // 20px bottom inset keeps the composer off the viewport edge (was 8px).
+  padding: '0 0 20px',
+  zIndex: 3,
+  '&[data-empty="false"]': {
+    position: 'sticky',
+    bottom: 0,
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      insetBlock: '-24px 0',
+      insetInline: 0,
+      maxWidth: '768px',
+      marginInline: 'auto',
+      zIndex: -1,
+      background: [
+        'radial-gradient(ellipse at 50% 65%, rgb(219 229 243 / calc(.12 + var(--chat-dock-depth, 0) * .12)), transparent 60%)',
+        'linear-gradient(to bottom, transparent, rgb(255 255 255 / .12) 24px, rgb(255 255 255 / .86) 64px, var(--home-bg))',
+      ].join(', '),
+      maskImage: 'linear-gradient(to right, transparent, black 15px, black calc(100% - 15px), transparent)',
+      pointerEvents: 'none',
+    },
+  },
+  '&[data-empty="true"]': {
+    marginTop: '40px',
+    [mobile]: { marginTop: 0, position: 'sticky', bottom: 0 },
+  },
+  [mobile]: {
+    paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
+    translate: '0 calc(-1 * var(--composer-keyboard-offset, 0px))',
+    // Keep keyboard focus visible above the mobile sidebar's z-index of 50.
+    '&:focus-within': { zIndex: 51 },
+  },
+})
+
+/** Stack for ↓ fab + generating dots above the composer pill. */
+export const dockControlsStyle = css({
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  gap: '8px',
+  width: '100%',
+  marginBottom: '8px',
+  minHeight: '36px',
+  '&[data-empty="true"]': {
+    display: 'none',
+  },
+})
+

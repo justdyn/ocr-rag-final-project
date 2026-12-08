@@ -16,6 +16,8 @@ import type { ConversationSummary } from '../utils/chat-types.ts'
 import { animateMenuFade } from '../utils/motion.ts'
 import {
   CONVERSATION_UPSERT_EVENT,
+  conversationLabel,
+  dispatchConversationUpsert,
   NEW_CHAT_EVENT,
   upsertConversationList,
   type ConversationUpsertDetail,
@@ -94,11 +96,6 @@ function buildPrimaryNav(
   ]
 }
 
-function conversationLabel(row: ConversationSummary): string {
-  if (row.title && row.title.trim()) return row.title.trim()
-  return 'Untitled chat'
-}
-
 export const ChatSidebar = clientEntry(
   import.meta.url,
   function ChatSidebar(handle: Handle<ChatSidebarProps>) {
@@ -122,8 +119,7 @@ export const ChatSidebar = clientEntry(
     // client upsert/new-chat advances setup-scope ahead of still-stale props.
     let appliedConversationId = handle.props.activeConversationId
     let appliedConversations = handle.props.conversations
-    // Inline rename (P1): dblclick a row label → edit in place. Local upsert only —
-    // dispatchConversationUpsert would wrongly activate the renamed row.
+    // Inline rename edits the row in place without changing the active chat.
     let editingId: string | null = null
     let renameInputEl: HTMLInputElement | null = null
     // Starts false so the first authenticated render (login 303 new mount) applies
@@ -174,12 +170,9 @@ export const ChatSidebar = clientEntry(
         return
       }
       let previous = { ...row }
-      conversations = upsertConversationList(
-        conversations,
-        { ...row, title, title_source: 'manual' },
-      )
       editingId = null
-      handle.update()
+      let renamed = { ...row, title, title_source: 'manual' }
+      dispatchConversationUpsert({ conversation: renamed, activate: false })
       fetch(routes.chat.rename.href({ conversationId: id }), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -189,8 +182,9 @@ export const ChatSidebar = clientEntry(
         if (response.ok) return
         throw new Error(`rename failed: ${response.status}`)
       }).catch(() => {
-        conversations = upsertConversationList(conversations, previous)
-        handle.update()
+        if (conversations.find((item) => item.id === id) === renamed) {
+          dispatchConversationUpsert({ conversation: previous, activate: false })
+        }
       })
     }
 
@@ -210,7 +204,7 @@ export const ChatSidebar = clientEntry(
       let onConversationUpsert = (event: Event) => {
         let detail = (event as CustomEvent<ConversationUpsertDetail>).detail
         if (!detail?.conversation?.id) return
-        activeConversationId = detail.conversation.id
+        if (detail.activate !== false) activeConversationId = detail.conversation.id
         conversations = upsertConversationList(
           conversations,
           detail.conversation,

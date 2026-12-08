@@ -214,7 +214,6 @@ async def prepare_chat(
     conversation_id: str | None = None,
     k: int | None = None,
     attachment_file_ids: list[str] | None = None,
-    model: str | None = None,
     provider_factory: ProviderFactory | None = None,
 ) -> tuple[ChatPrepared, LLMProvider]:
     """Retrieve chunks, build prompt, ensure conversation + user message exist.
@@ -255,17 +254,13 @@ async def prepare_chat(
         scope_type=scope_type,
         scope_id=scope_id,
         query=query,
-        llm_model=model,
+        llm_model=resolved.model,
     )
-    # request model → conversation.llm_model → resolved.model
-    resolved_model = model or convo.llm_model or resolved.model
-    if convo.llm_model is None:
-        convo.llm_model = resolved_model
 
     if provider_factory is not None:
         provider = provider_factory()
     else:
-        provider = get_llm_provider(model=resolved_model, settings=resolved)
+        provider = get_llm_provider(model=resolved.model, settings=resolved)
     require = getattr(provider, "require_configured", None)
     if callable(require):
         try:

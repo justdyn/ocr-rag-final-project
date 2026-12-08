@@ -3,7 +3,6 @@ export const SHELL_COPY = {
   title: 'Tensho',
   modelName: 'Tensho',
   modelSearchPlaceholder: 'Search models',
-  heroHeading: "What's on the agenda today?",
   composerPlaceholder: 'Ask anything',
   ctaTitle: 'Get responses tailored to you',
   ctaBody:

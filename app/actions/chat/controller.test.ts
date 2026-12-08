@@ -161,6 +161,9 @@ describe('GET /chat/:conversationId', () => {
     assert.equal(response.status, 200)
     let html = await response.text()
     assert.match(html, /hello/)
+    let header = html.match(/<header\b[^>]*>[\s\S]*?<\/header>/g)?.find((part) => part.includes('aria-label="Page title"'))
+    assert.match(header ?? '', /title="Research on RAG"/)
+    assert.doesNotMatch(header ?? '', /Selected model|Search models/)
     const importMap = html.match(/<script\b[^>]*type="importmap"[^>]*>([^<]*)<\/script>/)?.[1]
     assert.ok(importMap, 'expected a browser import map')
     assert.match(importMap, /"lenis"\s*:\s*"\/assets\//)
@@ -242,6 +245,31 @@ describe('PATCH /chat/:conversationId rename', () => {
     )
     assert.equal(response.status, 404)
   })
+})
+
+it('renders the signed-in home header with only the sidebar toggle', async () => {
+  let originalName = MOCK_USER.name
+  MOCK_USER.name = '<b>x</b>'
+  try {
+    let cookie = await loginCookie()
+    let response = await router.fetch(
+      new Request('http://localhost' + routes.home.href(), { headers: { cookie } }),
+    )
+    assert.equal(response.status, 200)
+    let html = await response.text()
+    let header = html.match(/<header\b[^>]*>[\s\S]*?<\/header>/g)?.find((part) =>
+      part.includes('aria-label="Page title"'),
+    )
+    assert.match(header ?? '', /aria-label="Open sidebar"/)
+    assert.doesNotMatch(header ?? '', /New chat|Selected model|Search models/)
+    assert.match(
+      html,
+      /<h1 id="home-heading"[^>]*>[^<]*(?:What's on your mind|Back at it|Where should we start|Ready when you are|What are we working on today|Good to see you|Let's get to work|How can I help),? &lt;b&gt;x&lt;\/b&gt;[?.]/,
+    )
+    assert.doesNotMatch(html, /<h1 id="home-heading"[^>]*>[^<]*<b>x<\/b>/)
+  } finally {
+    MOCK_USER.name = originalName
+  }
 })
 
 describe('legacy ?conversation= on home', () => {

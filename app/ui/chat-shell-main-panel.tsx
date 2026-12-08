@@ -6,13 +6,7 @@
 import { clientEntry, type Handle, type SerializableProps } from 'remix/component'
 
 import { routes } from '../routes.ts'
-import type { ModelOption } from './chat-shell/model-selector.tsx'
 import { renderChatShellThread } from './chat-shell-thread-view.tsx'
-import {
-  chatModelFirstPaint,
-  readPreferredChatModel,
-  writePreferredChatModel,
-} from '../utils/chat-model-preference.ts'
 import { chatShellScopeKey } from '../utils/chat-shell-scope.ts'
 import { shellChatHref } from '../utils/chat-shell-urls.ts'
 import {
@@ -37,7 +31,10 @@ import type { ChatMessage, ChatStreamError } from '../utils/chat-types.ts'
 import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 import type { SentAttachment } from '../utils/composer-attachments.ts'
 import {
+  CONVERSATION_UPSERT_EVENT,
+  conversationLabel,
   conversationTitleFromQuery,
+  type ConversationUpsertDetail,
   dispatchConversationUpsert,
   NEW_CHAT_EVENT,
 } from '../utils/new-chat.ts'
@@ -48,9 +45,9 @@ export interface ChatShellMainPanelProps extends SerializableProps {
   activeKnowledgeId?: string | null
   activeKnowledgeName?: string | null
   initialConversationId?: string | null
-  /** Hydrated generalist model id for an open thread. */
-  initialLlmModel?: string | null
+  initialConversationTitle?: string | null
   initialMessages?: ChatMessage[]
+  homeGreeting?: string
 }
 
 export const ChatShellMainPanel = clientEntry(
@@ -61,11 +58,7 @@ export const ChatShellMainPanel = clientEntry(
     let knowledgeId: string | null = handle.props.activeKnowledgeId ?? null
     let knowledgeName: string | null = handle.props.activeKnowledgeName ?? null
     let conversationId: string | null = handle.props.initialConversationId ?? null
-    // First paint: props only — sessionStorage preference diverges SSR vs client.
-    let firstPaint = chatModelFirstPaint(handle.props.initialLlmModel)
-    let selectedModelId: string | null = firstPaint.id
-    let selectedModelLabel: string = firstPaint.label
-    let modelPickerOpen = false
+    let conversationTitle = handle.props.initialConversationTitle ?? null
     let messages: ChatMessage[] = cloneInitialMessages(handle.props.initialMessages ?? [])
     let spjDraft: SpjDraftSerializable | null = null
     let spjDraftOpener: HTMLElement | null = null
@@ -119,21 +112,19 @@ export const ChatShellMainPanel = clientEntry(
 
     if (typeof window !== 'undefined') {
       let onNewChat = () => resetToNewChat()
+      let onConversationUpsert = (event: Event) => {
+        let row = (event as CustomEvent<ConversationUpsertDetail>).detail.conversation
+        if (row.id !== conversationId) return
+        conversationTitle = row.title
+        handle.update()
+      }
+      window.addEventListener(CONVERSATION_UPSERT_EVENT, onConversationUpsert)
       window.addEventListener(NEW_CHAT_EVENT, onNewChat)
       handle.signal.addEventListener('abort', () => {
+        window.removeEventListener(CONVERSATION_UPSERT_EVENT, onConversationUpsert)
         window.removeEventListener(NEW_CHAT_EVENT, onNewChat)
       })
     }
-
-    // MSH-7: apply session preference after hydrate when thread has no model.
-    handle.queueTask(() => {
-      if (selectedModelId) return
-      let preferred = readPreferredChatModel()
-      if (!preferred) return
-      selectedModelId = preferred.id
-      selectedModelLabel = preferred.name
-      handle.update()
-    })
 
     function syncScrollFab(visible: boolean) {
       if (showScrollFab === visible) return
@@ -221,15 +212,7 @@ export const ChatShellMainPanel = clientEntry(
       knowledgeId = props.activeKnowledgeId ?? null
       knowledgeName = props.activeKnowledgeName ?? null
       conversationId = props.initialConversationId ?? null
-      let fromThread = props.initialLlmModel?.trim() || null
-      if (fromThread) {
-        selectedModelId = fromThread
-        selectedModelLabel = fromThread
-      } else {
-        let keep = readPreferredChatModel()
-        selectedModelId = keep?.id || selectedModelId
-        selectedModelLabel = keep?.name || selectedModelLabel
-      }
+      conversationTitle = props.initialConversationTitle ?? null
       messages = cloneInitialMessages(props.initialMessages ?? [])
       appliedFromPropsKey = chatShellScopeKey(knowledgeId, conversationId)
       composerReset += 1
@@ -248,12 +231,7 @@ export const ChatShellMainPanel = clientEntry(
       knowledgeId = null
       knowledgeName = null
       conversationId = null
-      // Keep latest selected model on New chat / empty `/` (MS-8).
-      let keep = readPreferredChatModel()
-      if (keep) {
-        selectedModelId = keep.id
-        selectedModelLabel = keep.name
-      }
+      conversationTitle = null
       messages = []
       streamError = null
       showScopePrompt = false
@@ -265,47 +243,6 @@ export const ChatShellMainPanel = clientEntry(
         handle.props.initialConversationId,
       )
       composerReset += 1
-      handle.update()
-    }
-
-    function onModelSelect(model: ModelOption) {
-      selectedModelId = model.id
-      selectedModelLabel = model.name
-      writePreferredChatModel(model)
-      handle.update()
-      if (!conversationId) return
-      void fetch(routes.chat.rename.href({ conversationId }), {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ llm_model: model.id }),
-      }).catch(() => {
-        /* selection still applies to next send even if PATCH fails */
-      })
-    }
-
-    function onCatalogHint(model: ModelOption) {
-      let id = model.id.trim()
-      if (!id) return
-      if (!selectedModelId) {
-        selectedModelId = id
-        selectedModelLabel = model.name.trim() || id
-        writePreferredChatModel({ id: selectedModelId, name: selectedModelLabel })
-        handle.update()
-        return
-      }
-      if (selectedModelId === id) {
-        let name = model.name.trim() || id
-        if (name !== selectedModelLabel) {
-          selectedModelLabel = name
-          writePreferredChatModel({ id, name })
-          handle.update()
-        }
-      }
-    }
-
-    function onModelPickerOpenChange(open: boolean) {
-      if (modelPickerOpen === open) return
-      modelPickerOpen = open
       handle.update()
     }
 
@@ -428,7 +365,6 @@ export const ChatShellMainPanel = clientEntry(
           knowledgeId,
           query,
           conversationId,
-          model: selectedModelId,
           attachmentFileIds: sent.map((row) => row.fileId),
           state,
           assistantLocalId: assistantMsg.localId,
@@ -486,12 +422,13 @@ export const ChatShellMainPanel = clientEntry(
 
       return renderChatShellThread({
         authenticated, messages, knowledgeId, knowledgeName, conversationId,
-        streaming, streamError, composerReset, sendQuery, onScopeReady, modelPickerOpen,
-        selectedModelId, selectedModelLabel, onModelSelect, onCatalogHint, onModelPickerOpenChange,
+        streaming, streamError, composerReset, sendQuery, onScopeReady,
+        title: conversationId ? conversationLabel({ title: conversationTitle }) : undefined,
         bindListScroll, showScopePrompt, animateLocalIds, showScrollFab, jumpToBottom,
         onScrollFabRef: (el) => { scrollFabEl = el },
         onGeneratingRef: (el) => { generatingEl = el },
         onDotRef: (index, el) => { if (el) generatingDots[index] = el },
+        homeGreeting: handle.props.homeGreeting,
         spjDraft, spjDraftOpener, onSpjDraftOpen, onSpjDraftClose, onSpjGenerated,
       })
     }

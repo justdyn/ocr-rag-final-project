@@ -139,6 +139,7 @@ describe('loadChatShellServerContext', () => {
     assert.equal(shell.activeConversationId, null)
     assert.deepEqual(shell.initialMessages, [])
     assert.equal(shell.conversationNotFound, false)
+    assert.equal(shell.userId, 'user-1')
     assert.equal(shell.userName, 'Oh Hyundo')
     assert.equal(shell.userEmail, 'oh@example.com')
     assert.equal(shell.userRole, 'user')

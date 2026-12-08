@@ -156,24 +156,16 @@ async def update_conversation(
     *,
     user_id: str,
     conversation_id: str,
-    title: str | None = None,
-    llm_model: str | None = None,
+    title: str,
 ) -> ConversationSummary | None:
-    """Owner-scoped PATCH for title and/or llm_model.
-
-    Passing ``title`` (even after strip) sets ``title_source='manual'``.
-    ``llm_model`` stores the generalist id for subsequent generations.
-    """
+    """Set the title manually on an owned conversation."""
     convo = await db.scalar(
         select(Conversation).where(Conversation.id == conversation_id)
     )
     if convo is None or convo.user_id != user_id:
         return None
-    if title is not None:
-        convo.title = title
-        convo.title_source = "manual"
-    if llm_model is not None:
-        convo.llm_model = llm_model
+    convo.title = title
+    convo.title_source = "manual"
     convo.updated_at = int(time.time())
     await db.commit()
     await db.refresh(convo)

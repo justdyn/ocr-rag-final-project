@@ -12,15 +12,6 @@ export const mainStyle = css({
   // scrollbar sits on the main-panel right edge (ChatGPT pattern), not beside
   // the max-width message column. Padding lives on the centered inner column.
   overflow: 'hidden',
-  // Picker open: header stacks above the dock (dock is z-index 3) and
-  // the composer is hidden so soft-keyboard search cannot collide with the list.
-  '&[data-model-picker-open="true"] > header': {
-    zIndex: 5,
-  },
-  '&[data-model-picker-open="true"] [data-composer-dock]': {
-    visibility: 'hidden',
-    pointerEvents: 'none',
-  },
 })
 
 export const mainHeaderStyle = css({
@@ -106,21 +97,22 @@ export const modelSelectorStyle = css({
   transition: 'background-color 150ms var(--home-ease-out)',
   '&:hover, &:focus-visible': { background: 'var(--home-surface)', outline: 'none' },
   '&[data-glass="true"]': glassChipSolid,
+  '&[hidden]': { display: 'none' },
+  '&[title]': { minWidth: 0, cursor: 'inherit' },
+  '&:is(button):focus-visible': { outline: '2px solid var(--home-fg)', outlineOffset: '2px' },
 })
 
 export const modelSelectorWrapStyle = css({
-  position: 'relative',
-  display: 'inline-flex',
-  alignItems: 'center',
-  maxWidth: 'min(420px, 70vw)',
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'start',
+  minWidth: 0,
 })
 
 export const modelDropdownStyle = css({
-  position: 'absolute',
-  top: 'calc(100% + 6px)',
-  left: 0,
-  zIndex: 40,
-  width: 'min(360px, 86vw)',
+  width: '100%',
+  minWidth: 0,
+  marginBlockStart: '6px',
   padding: '8px',
   borderRadius: '12px',
   border: '1px solid var(--home-border)',
@@ -152,6 +144,7 @@ export const modelListStyle = css({
   // header (52) + gaps/search chrome (~144) so the list stays usable.
   maxHeight: 'min(280px, calc(100dvh - 52px - 144px))',
   overflowY: 'auto',
+  overscrollBehavior: 'contain',
   display: 'flex',
   flexDirection: 'column',
   gap: '2px',
@@ -179,8 +172,8 @@ export const modelOptionStyle = css({
   font: 'inherit',
   '&:hover, &:focus-visible': {
     background: 'var(--home-surface)',
-    outline: 'none',
   },
+  '&:focus-visible': { outline: '2px solid var(--home-fg)', outlineOffset: '-2px' },
   '&[data-selected="true"]': {
     background: 'var(--home-surface)',
   },
@@ -268,81 +261,7 @@ export const mainContentStyle = css({
   padding: '0 15px',
 })
 
-/** Full-height native scrollport shared by the thread and composer. */
-export const chatScrollRegionStyle = css({
-  display: 'flex',
-  flexDirection: 'column',
-  flex: '1 1 auto',
-  minHeight: 0,
-  width: '100%',
-  overflowY: 'auto',
-  paddingTop: '52px',
-  '&[data-empty="false"]': {
-    rowGap: '24px',
-    '& > :first-child': { flex: '1 0 auto' },
-  },
-  '&[data-empty="true"] > :first-child': {
-    flexShrink: 0,
-    marginTop: 'auto',
-  },
-})
-
-/** Centered message / composer column inside the full-bleed scroller or dock. */
-export const chatColumnStyle = css({
-  width: '100%',
-  maxWidth: '768px',
-  margin: '0 auto',
-  padding: '0 15px',
-})
-
-/**
- * Composer + controls + legal footer — always mounted.
- * Empty: in-flow with bottom auto-margin (pairs with region top auto-margin).
- * In-thread: sticky inside the scrollport so its native scrollbar stays full-height.
- */
-export const composerDockStyle = css({
-  flexShrink: 0,
-  width: '100%',
-  // 20px bottom inset keeps the composer off the viewport edge (was 8px).
-  padding: '0 0 20px',
-  zIndex: 3,
-  '&[data-empty="false"]': {
-    position: 'sticky',
-    bottom: 0,
-    '&::before': {
-      content: '""',
-      position: 'absolute',
-      insetBlock: '-24px 0',
-      insetInline: 0,
-      maxWidth: '768px',
-      marginInline: 'auto',
-      zIndex: -1,
-      background: [
-        'radial-gradient(ellipse at 50% 65%, rgb(219 229 243 / calc(.12 + var(--chat-dock-depth, 0) * .12)), transparent 60%)',
-        'linear-gradient(to bottom, transparent, rgb(255 255 255 / .12) 24px, rgb(255 255 255 / .86) 64px, var(--home-bg))',
-      ].join(', '),
-      maskImage: 'linear-gradient(to right, transparent, black 15px, black calc(100% - 15px), transparent)',
-      pointerEvents: 'none',
-    },
-  },
-  '&[data-empty="true"]': {
-    marginBottom: 'auto',
-  },
-})
-
-/** Stack for ↓ fab + generating dots above the composer pill. */
-export const dockControlsStyle = css({
-  display: 'flex',
-  flexDirection: 'column',
-  alignItems: 'center',
-  gap: '8px',
-  width: '100%',
-  marginBottom: '8px',
-  minHeight: '36px',
-  '&[data-empty="true"]': {
-    display: 'none',
-  },
-})
+export { chatScrollRegionStyle, chatColumnStyle, composerDockStyle, dockControlsStyle } from './composer-dock-styles.ts'
 
 export const scrollFabStyle = css({
   appearance: 'none',
@@ -414,7 +333,7 @@ export const emptyStageStyle = css({
   justifyContent: 'center',
   width: '100%',
   gap: '24px',
-  padding: '24px 0',
+  padding: 0,
 })
 
 /** Hidden when chat has messages — always in the DOM for hydration stability. */
@@ -438,11 +357,11 @@ export const heroStyle = css({
 
 export const heroHeadingStyle = css({
   margin: 0,
-  padding: '4px',
   fontWeight: 400,
-  fontSize: '24px',
-  lineHeight: '28px',
+  fontSize: '28px',
+  lineHeight: '34px',
   letterSpacing: '0.07px',
+  textWrap: 'balance',
   color: 'var(--home-fg)',
 })
 
