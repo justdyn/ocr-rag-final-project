@@ -8,6 +8,7 @@ import { getAccessToken, clearAccessToken } from '../middleware/session.ts'
 import { HomePage } from './home-page.tsx'
 import { routes } from '../routes.ts'
 import { loginHref } from '../utils/login-href.ts'
+import { homeGreeting } from '../utils/home-greeting.ts'
 
 export default createController(routes, {
   actions: {
@@ -46,9 +47,14 @@ export default createController(routes, {
           chatKnowledgeId={shell.chatKnowledgeId}
           chatKnowledgeName={shell.chatKnowledgeName}
           activeConversationId={shell.activeConversationId}
-          initialLlmModel={shell.initialLlmModel}
+          initialConversationTitle={shell.initialConversationTitle}
           conversations={shell.conversations}
           initialMessages={shell.initialMessages}
+          homeGreeting={homeGreeting({
+            displayName: shell.userName,
+            userId: shell.userId,
+            dateKey: new Date().toISOString().slice(0, 10),
+          })}
           userName={shell.userName}
           userEmail={shell.userEmail}
           userRole={shell.userRole}

@@ -5,12 +5,18 @@ export const NEW_CHAT_EVENT = 'tensho:new-chat'
 export const CONVERSATION_UPSERT_EVENT = 'tensho:conversation-upsert'
 
 export type ConversationUpsertDetail = {
+  activate?: boolean
   conversation: {
     id: string
     title: string | null
+    title_source?: string
     created_at: number
     updated_at: number
   }
+}
+
+export function conversationLabel(row: { title: string | null }): string {
+  return row.title?.trim() || 'Untitled chat'
 }
 
 /** Match backend `_title_from_query` so optimistic sidebar rows look right before reload. */

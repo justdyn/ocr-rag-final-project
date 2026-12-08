@@ -53,7 +53,7 @@ globals.CSSStyleSheet = FakeCSSStyleSheet
 let originalFetch = globalThis.fetch
 let mockFetch: typeof fetch = async () => new Response('', { status: 200 })
 before(() => {
-  globalThis.fetch = mockFetch
+  globalThis.fetch = (...args) => mockFetch(...args)
 })
 after(() => {
   globalThis.fetch = originalFetch
@@ -134,6 +134,7 @@ describe('settings-modal component', () => {
     assert.ok(tabs.some((t) => t.includes('Account')))
     assert.ok(tabs.some((t) => t.includes('Password')))
     assert.ok(!tabs.some((t) => t.includes('LLM / API')))
+    assert.equal(root.querySelector('#settings-llm-model-label'), null)
     view.cleanup()
   })
 
@@ -143,6 +144,59 @@ describe('settings-modal component', () => {
     let tabs = [...root.querySelectorAll('button[role="tab"]')].map((b) => b.textContent ?? '')
     assert.ok(tabs.some((t) => t.includes('LLM / API')))
     view.cleanup()
+  })
+
+  it('saves the selected default model only after Save', async () => {
+    let saved: unknown
+    mockFetch = async (input, init) => {
+      if (String(input).startsWith('/models')) {
+        return Response.json({ items: [{ id: 'provider/next', name: 'Next model' }] })
+      }
+      if (init?.method === 'PUT') saved = JSON.parse(String(init.body))
+      return Response.json({ configured: true, source: 'db', default_model: 'provider/current' })
+    }
+    let view = render(<SettingsModal {...makeProps({ userRole: 'admin' })} />)
+    function button(text: string) {
+      let found = [...view.$('div')!.querySelectorAll('button')].find((item) => item.textContent?.trim() === text)
+      assert.ok(found, `Missing button: ${text}`)
+      return found
+    }
+    try {
+      button('LLM / API').click()
+      await new Promise((resolve) => setImmediate(resolve))
+      let picker = view.$('button[aria-labelledby^="settings-llm-model-label"]')
+      assert.ok(picker)
+      picker.click()
+      await new Promise((resolve) => setImmediate(resolve))
+      view.$('button[data-model-id="provider/next"]')!.click()
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.equal(saved, undefined)
+      button('Save').click()
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.equal((saved as { model?: string } | undefined)?.model, 'provider/next')
+    } finally {
+      view.cleanup()
+      mockFetch = async () => new Response('', { status: 200 })
+    }
+  })
+
+  it('allows manual model entry when the catalog fails', async () => {
+    mockFetch = async (input) => String(input).startsWith('/models')
+      ? Response.json({ error: 'Unavailable' }, { status: 503 })
+      : Response.json({ configured: true, source: 'db', default_model: 'provider/current' })
+    let view = render(<SettingsModal {...makeProps({ userRole: 'admin' })} />)
+    try {
+      let tab = [...view.$('div')!.querySelectorAll('button[role="tab"]')]
+        .find((item) => item.textContent?.trim() === 'LLM / API')
+      assert.ok(tab)
+      ;(tab as HTMLButtonElement).click()
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.equal(view.$('#settings-llm-model')?.getAttribute('value'), 'provider/current')
+      assert.match(view.$('div')?.textContent ?? '', /Enter a model ID/)
+    } finally {
+      view.cleanup()
+      mockFetch = async () => new Response('', { status: 200 })
+    }
   })
 
   it('modal shell and body carry min-height flex rules (adopted CSS)', () => {

@@ -65,6 +65,165 @@ let { render } = await import('remix/component/test')
 let { routes } = await import('../routes.ts')
 let { SHELL_COPY } = await import('../utils/chat-shell-copy.ts')
 let { ChatShellComposer } = await import('./chat-shell-composer.tsx')
+let { ComposerInput } = await import('./chat-shell/composer-input.tsx')
+let { renderChatShellThread } = await import('./chat-shell-thread-view.tsx')
+
+it('keeps the same header, dock and single composer when home becomes a thread', async () => {
+  let noop = () => {}
+  function View(handle: import('remix/component').Handle<{ threaded: boolean; greeting: string }>) {
+    return () => renderChatShellThread({
+      authenticated: true, messages: [], knowledgeName: null,
+      knowledgeId: handle.props.threaded ? 'kb' : null,
+      conversationId: handle.props.threaded ? 'chat' : null,
+      title: handle.props.threaded ? 'Receipts' : undefined,
+      composerReset: 0, streaming: false, streamError: null, showScopePrompt: false,
+      animateLocalIds: new Set(), showScrollFab: false, sendQuery: noop, onScopeReady: noop,
+      bindListScroll: noop, jumpToBottom: noop, onScrollFabRef: noop, onGeneratingRef: noop,
+      onDotRef: noop, spjDraft: null, spjDraftOpener: null, onSpjDraftOpen: noop,
+      onSpjDraftClose: noop, onSpjGenerated: noop,
+      homeGreeting: handle.props.greeting,
+    })
+  }
+  let view = render(<View threaded={false} greeting="What's on your mind, Ada?" />)
+  let header = view.$('header')!
+  let dock = view.$('[data-composer-dock]')!
+  let composer = view.$('[data-composer]')!
+  assert.equal(view.$('#home-heading')?.textContent, "What's on your mind, Ada?")
+  assert.equal(header.textContent, '')
+  assert.equal(dock.getAttribute('data-empty'), 'true')
+  assert.equal(dock.querySelectorAll('[data-composer]').length, 1)
+  await view.act(() => view.root.render(<View threaded greeting="New greeting, Ada." />))
+  assert.equal(view.$('header'), header)
+  assert.equal(view.$('[data-composer-dock]'), dock)
+  assert.equal(view.$('[data-composer]'), composer)
+  assert.equal(dock.querySelectorAll('[data-composer]').length, 1)
+  assert.equal(dock.getAttribute('data-empty'), 'false')
+  assert.equal(header.textContent, 'Receipts')
+  await view.act(() => view.root.render(<View threaded={false} greeting="Ready when you are, Ada." />))
+  assert.equal(view.$('header'), header)
+  assert.equal(view.$('[data-composer-dock]'), dock)
+  assert.equal(view.$('[data-composer]'), composer)
+  assert.equal(view.$('#home-heading')?.textContent, 'Ready when you are, Ada.')
+  view.cleanup()
+})
+
+it('measures wrap and newline, forces multiline with attachments, and guards Enter and Send', async () => {
+  let frames = new Map<number, FrameRequestCallback>()
+  let nextFrame = 0
+  globals.requestAnimationFrame = (fn: FrameRequestCallback) => {
+    frames.set(++nextFrame, fn)
+    return nextFrame
+  }
+  globals.cancelAnimationFrame = (id: number) => frames.delete(id)
+  let sent = 0
+  let props = {
+    draft: '', attachments: null as import('remix/component').RemixNode,
+    streaming: false, uploadPending: false, uploading: false, spjDraftLoading: false,
+    onInput: () => {}, onAttach: () => {}, onSend: () => { sent++ },
+  }
+  let view = render(<ComposerInput {...props} />)
+  let form = view.$('form') as HTMLFormElement
+  let input = view.$('[name="message"]') as HTMLTextAreaElement
+  let meter = view.$('[aria-hidden="true"][rows]') as HTMLTextAreaElement
+  let send = view.$('[type="submit"]') as HTMLButtonElement
+  let wrapped = false
+  Object.defineProperty(meter, 'scrollHeight', { get: () => wrapped ? 48 : 24 })
+  form.requestSubmit = () => { form.dispatchEvent(new dom.Event('submit', { bubbles: true, cancelable: true })) }
+  function paint() {
+    for (let [id, fn] of frames) {
+      frames.delete(id)
+      fn(0)
+    }
+  }
+  function enter(properties: { shiftKey?: boolean; isComposing?: boolean } = {}) {
+    let event = new dom.Event('keydown', { bubbles: true, cancelable: true })
+    Object.assign(event, { key: 'Enter', ...properties })
+    input.dispatchEvent(event)
+    return event
+  }
+  try {
+    assert.equal(send.disabled, true)
+    await view.act(() => view.root.render(<ComposerInput {...props} draft="  " />))
+    assert.equal(send.disabled, true)
+    enter()
+    assert.equal(sent, 0)
+
+    await view.act(() => view.root.render(<ComposerInput {...props} draft="One line" />))
+    assert.equal(send.disabled, false)
+    assert.equal(enter({ isComposing: true }).defaultPrevented, false)
+    assert.equal(enter({ shiftKey: true }).defaultPrevented, false)
+    assert.equal(sent, 0)
+    input.value = 'One line\n'
+    input.dispatchEvent(new dom.Event('input', { bubbles: true }))
+    paint()
+    assert.equal(form.dataset.multiline, 'true')
+    enter()
+    assert.equal(sent, 1)
+
+    wrapped = true
+    await view.act(() => view.root.render(<ComposerInput {...props} draft="Wrapped text" />))
+    paint()
+    assert.equal(form.dataset.multiline, 'true')
+    wrapped = false
+    await view.act(() => view.root.render(<ComposerInput {...props} draft="Short" />))
+    paint()
+    assert.equal(form.dataset.multiline, 'false')
+    await view.act(() => view.root.render(<ComposerInput {...props} attachments={<span>receipt.png</span>} />))
+    paint()
+    assert.equal(form.dataset.multiline, 'true')
+  } finally {
+    view.cleanup()
+    delete globals.requestAnimationFrame
+    delete globals.cancelAnimationFrame
+  }
+})
+
+it('offsets the dock for visualViewport keyboard changes and removes both listeners on teardown', () => {
+  let browserWindow = globals.window as unknown as { innerHeight: number; visualViewport?: VisualViewport }
+  let previousViewport = browserWindow.visualViewport
+  let previousHeight = browserWindow.innerHeight
+  let listeners = new Map<string, Set<(event: Event) => void>>()
+  let mockViewport = {
+    height: 500,
+    offsetTop: 20,
+    addEventListener(type: string, callback: EventListenerOrEventListenerObject, options?: AddEventListenerOptions) {
+      let listener = callback as (event: Event) => void
+      let group = listeners.get(type) ?? new Set()
+      group.add(listener)
+      listeners.set(type, group)
+      options?.signal?.addEventListener('abort', () => group.delete(listener), { once: true })
+    },
+    dispatch(type: string) {
+      for (let listener of listeners.get(type) ?? []) listener(new Event(type))
+    },
+  }
+  Object.defineProperty(browserWindow, 'visualViewport', { configurable: true, value: mockViewport as unknown as VisualViewport })
+  Object.defineProperty(browserWindow, 'innerHeight', { configurable: true, value: 800 })
+  let props = {
+    draft: '', attachments: null as import('remix/component').RemixNode,
+    streaming: false, uploadPending: false, uploading: false, spjDraftLoading: false,
+    onInput: () => {}, onAttach: () => {}, onSend: () => {},
+  }
+  let view: ReturnType<typeof render> | undefined
+  try {
+    view = render(<div data-composer-dock="" data-empty="true"><ComposerInput {...props} /></div>)
+    let dock = view.$('[data-composer-dock]') as HTMLElement
+    assert.equal(dock.style.getPropertyValue('--composer-keyboard-offset'), '280px')
+    mockViewport.height = 700
+    mockViewport.dispatch('resize')
+    assert.equal(dock.style.getPropertyValue('--composer-keyboard-offset'), '80px')
+    assert.equal(listeners.get('resize')?.size, 1)
+    assert.equal(listeners.get('scroll')?.size, 1)
+    view.cleanup()
+    assert.equal(listeners.get('resize')?.size, 0)
+    assert.equal(listeners.get('scroll')?.size, 0)
+    assert.equal(dock.style.getPropertyValue('--composer-keyboard-offset'), '')
+  } finally {
+    view?.cleanup()
+    Object.defineProperty(browserWindow, 'visualViewport', { configurable: true, value: previousViewport })
+    Object.defineProperty(browserWindow, 'innerHeight', { configurable: true, value: previousHeight })
+  }
+})
 
 describe('chat-shell-composer component', () => {
   function defaultProps() {

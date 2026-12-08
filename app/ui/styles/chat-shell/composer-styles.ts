@@ -7,29 +7,49 @@ export const composerSectionStyle = css({
   padding: 0,
 })
 
-/** Outer pill so the thumbnail strip sits above the input in the same chrome. */
-export const composerPillStyle = css({
-  display: 'flex',
-  flexDirection: 'column',
-  width: '100%',
-  borderRadius: '28px',
-  overflow: 'hidden',
-  backgroundColor: 'var(--chat-glass-fill, var(--home-bg))',
-  boxShadow: 'var(--chat-glass-shadow, none)',
-  border: '1px solid var(--home-border)',
-  '&:focus-within': {
-    borderColor: 'var(--home-border-strong)',
-  },
-})
+const mobile = '@media (max-width: 767px)'
+const multiline = '&:is([data-multiline="true"], :has([data-composer-attachments]))'
+const focusRing = { outline: '2px solid #0d0d0d', outlineOffset: '2px' }
+const inputTypography = {
+  font: 'inherit',
+  fontSize: '16px',
+  lineHeight: '24px',
+  letterSpacing: '-0.32px',
+  border: 0,
+}
 
-export const composerFormStyle = css({
+export const composerPillStyle = css({
+  position: 'relative',
   display: 'grid',
   gridTemplateColumns: '36px minmax(0, 1fr) auto',
   alignItems: 'center',
-  gap: '0 6px',
+  gap: '0 8px',
   width: '100%',
-  minHeight: '52px',
-  padding: '8px 10px',
+  minHeight: '56px',
+  padding: '9px 10px',
+  borderRadius: '9999px',
+  backgroundColor: 'var(--home-bg)',
+  boxShadow: '0 4px 16px #0000000D',
+  border: '1px solid #0d0d0d1a',
+  '&:focus-within': {
+    borderColor: 'var(--home-border-strong)',
+    boxShadow: '0 6px 18px #0000000D',
+  },
+  '& > button': { gridColumn: 1, gridRow: 1 },
+  '& > textarea[name="message"]': { gridColumn: 2, gridRow: 1, padding: 0 },
+  '& > div:last-of-type': { gridColumn: 3, gridRow: 1 },
+  [multiline]: {
+    borderRadius: '28px',
+    minHeight: '104px',
+    paddingTop: '16px',
+    rowGap: '8px',
+  },
+  [`${multiline} > textarea[name="message"]`]: {
+    gridColumn: '1 / -1', gridRow: 2, paddingInline: '10px',
+  },
+  [`${multiline} > button, ${multiline} > div:last-of-type`]: { gridRow: 3 },
+  '& > [data-composer-attachments]': { gridColumn: '1 / -1', gridRow: 1, minWidth: 0 },
+  [mobile]: { gridTemplateColumns: '44px minmax(0, 1fr) auto', paddingBlock: '5px' },
 })
 
 export const composerIconBtnStyle = css({
@@ -46,35 +66,45 @@ export const composerIconBtnStyle = css({
   color: 'var(--home-fg)',
   cursor: 'pointer',
   transition: 'background-color 150ms var(--home-ease-out), transform 120ms var(--home-ease-out)',
-  '&:hover, &:focus-visible': { background: 'var(--home-surface)', outline: 'none' },
-  '&:active': { transform: 'scale(0.94)' },
+  '&:hover': { background: 'var(--home-surface)' },
+  '&:focus-visible': focusRing,
+  [mobile]: { width: '44px', height: '44px' },
   '&:disabled': { opacity: 0.45, cursor: 'not-allowed' },
 })
 
-export const composerInputWrapStyle = css({
-  display: 'flex',
-  alignItems: 'center',
-  minWidth: 0,
-  minHeight: '36px',
-})
-
 export const composerInputStyle = css({
+  ...inputTypography,
   width: '100%',
+  minWidth: 0,
   minHeight: '24px',
-  maxHeight: '200px',
-  padding: '6px',
-  border: 0,
+  maxHeight: '40vh',
+  fieldSizing: 'content',
   resize: 'none',
+  overflowY: 'auto',
   background: 'transparent',
   color: 'var(--home-fg)',
-  font: 'inherit',
-  fontSize: '14px',
-  lineHeight: '20px',
   outline: 'none',
   '&::placeholder': { color: 'var(--home-muted)' },
+  [mobile]: { maxHeight: '30vh' },
+})
+
+export const composerMeasureStyle = css({
+  ...inputTypography,
+  position: 'absolute',
+  gridColumn: 2,
+  insetInline: 0,
+  width: '100%',
+  top: 0,
+  height: '24px',
+  padding: 0,
+  boxSizing: 'border-box',
+  visibility: 'hidden',
+  overflow: 'hidden',
+  pointerEvents: 'none',
 })
 
 export const composerActionsStyle = css({
+  justifySelf: 'end',
   display: 'flex',
   alignItems: 'center',
   gap: '6px',
@@ -98,6 +128,8 @@ export const composerActionPillStyle = css({
   '&:hover:not(:disabled), &:focus-visible:not(:disabled)': { background: 'var(--home-border)', outline: 'none' },
   '&:active:not(:disabled)': { transform: 'scale(0.98)' },
   '&:disabled': { opacity: 0.45, cursor: 'not-allowed' },
+  '&:focus-visible': focusRing,
+  [mobile]: { minHeight: '44px' },
 })
 
 export const sendButtonStyle = css({
@@ -110,12 +142,14 @@ export const sendButtonStyle = css({
   alignItems: 'center',
   justifyContent: 'center',
   borderRadius: '9999px',
-  background: '#000000',
-  color: '#ffffff',
+  background: 'var(--home-fg)',
+  color: 'var(--home-bg)',
   cursor: 'pointer',
   transition: 'opacity 150ms var(--home-ease-out), transform 120ms var(--home-ease-out)',
-  '&:hover, &:focus-visible': { opacity: 0.88, outline: 'none' },
-  '&:active': { transform: 'scale(0.94)' },
+  '&:hover:enabled': { opacity: 0.88 },
+  '&:focus-visible': focusRing,
+  '&:disabled': { background: 'var(--home-surface)', color: 'var(--home-muted)', cursor: 'default' },
+  [mobile]: { width: '44px', height: '44px' },
 })
 
 /** Grayscale status line under the composer — §3.5 shell skin, not Tensho tokens. */

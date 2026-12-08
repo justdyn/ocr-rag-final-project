@@ -81,7 +81,7 @@ export default createController(routes.settings.admin.llmConfig, {
       })
 
       if (!response.ok) {
-        // 404 for non-admin, 422 for validation errors — pass through
+        // 403 for non-admin, 422 for validation errors — pass through
         let detail = 'Request failed'
         try {
           let errBody = await response.json()

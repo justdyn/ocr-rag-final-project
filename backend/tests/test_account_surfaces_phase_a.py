@@ -102,9 +102,9 @@ async def main() -> None:
             res = await client.get("/api/admin/llm-config")
             assert res.status_code == 404, f"Expected 404 for non-admin, got {res.status_code}: {res.text}"
 
-            # PUT /api/admin/llm-config should return 404 for non-admin
+            # PUT /api/admin/llm-config should return 403 for non-admin
             res = await client.put("/api/admin/llm-config", json={"api_key": "sk-new-key"})
-            assert res.status_code == 404, f"Expected 404 for non-admin, got {res.status_code}: {res.text}"
+            assert res.status_code == 403, f"Expected 403 for non-admin, got {res.status_code}: {res.text}"
 
     # 2. Test GET /api/admin/llm-config has no full key substring (only last-4)
     async with Session() as shared_db:

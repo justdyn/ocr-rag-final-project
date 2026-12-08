@@ -25,10 +25,10 @@ export type ChatShellServerContext = {
   chatKnowledgeName: string | null
   conversations: ConversationSummary[]
   activeConversationId: string | null
-  /** Hydrated generalist model for the open thread (null on empty `/`). */
-  initialLlmModel: string | null
+  initialConversationTitle: string | null
   initialMessages: PersistedMessage[]
   /** From GET /api/auth/me — sidebar account avatar + label. */
+  userId: string
   userName: string
   userEmail: string
   userRole: string
@@ -58,7 +58,7 @@ export async function loadChatShellServerContext(
   let chatKnowledgeName: string | null = null
   let knowledgeBases: ShellKnowledgeOption[] = []
   let activeConversationId: string | null = null
-  let initialLlmModel: string | null = null
+  let initialConversationTitle: string | null = null
   let initialMessages: PersistedMessage[] = []
   let conversationMissing = false
 
@@ -68,7 +68,7 @@ export async function loadChatShellServerContext(
       conversationMissing = true
     } else {
       activeConversationId = summary.id
-      initialLlmModel = summary.llm_model?.trim() || null
+      initialConversationTitle = summary.title
       let messages = await getConversationMessages(accessToken, summary.id)
       // Owned meta with a missing messages payload → empty thread (not 404).
       initialMessages = messages ?? []
@@ -106,6 +106,7 @@ export async function loadChatShellServerContext(
     }
   }
 
+  let userId = ''
   let userName = ''
   let userEmail = ''
   let userRole = ''
@@ -116,6 +117,7 @@ export async function loadChatShellServerContext(
     listUserConversations(accessToken).catch(() => []),
   ])
   if (me.ok) {
+    userId = me.data.id
     userName = me.data.name
     userEmail = me.data.email
     userRole = me.data.role
@@ -130,8 +132,9 @@ export async function loadChatShellServerContext(
     chatKnowledgeName,
     conversations,
     activeConversationId: conversationMissing ? null : activeConversationId,
-    initialLlmModel: conversationMissing ? null : initialLlmModel,
+    initialConversationTitle: conversationMissing ? null : initialConversationTitle,
     initialMessages: conversationMissing ? [] : initialMessages,
+    userId,
     userName,
     userEmail,
     userRole,
