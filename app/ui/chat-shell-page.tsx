@@ -22,13 +22,13 @@ export type ChatShellPageProps = {
   chatKnowledgeId?: string | null
   chatKnowledgeName?: string | null
   activeConversationId?: string | null
-  /** Hydrated generalist model for an open thread. */
-  initialLlmModel?: string | null
+  initialConversationTitle?: string | null
   conversations?: ConversationSummary[]
   initialMessages?: PersistedMessage[]
   /** Logged-in user from /api/auth/me — sidebar account row. */
   userName?: string
   userEmail?: string
+  homeGreeting?: string
   /** Logged-in user role from /api/auth/me — admin-gated UI (Settings → LLM / API). */
   userRole?: string
   userProfileImageUrl?: string | null
@@ -44,14 +44,17 @@ export function ChatShellPage(handle: Handle<ChatShellPageProps>) {
       chatKnowledgeId = null,
       chatKnowledgeName = null,
       activeConversationId = null,
-      initialLlmModel = null,
+      initialConversationTitle = null,
       conversations = [],
       initialMessages = [],
       userName = '',
       userEmail = '',
+      homeGreeting,
       userRole = '',
       userProfileImageUrl = null,
     } = handle.props
+
+    let activeRow = conversations.find((row) => row.id === activeConversationId)
 
     return (
       <Document head={<ChatShellHead />} title={title}>
@@ -71,8 +74,9 @@ export function ChatShellPage(handle: Handle<ChatShellPageProps>) {
             activeKnowledgeId={chatKnowledgeId}
             activeKnowledgeName={chatKnowledgeName}
             initialConversationId={activeConversationId}
-            initialLlmModel={initialLlmModel}
+            initialConversationTitle={activeRow ? activeRow.title : initialConversationTitle}
             initialMessages={messagesFromPersisted(initialMessages)}
+            homeGreeting={homeGreeting}
           />
         </ChatShellLayout>
       </Document>

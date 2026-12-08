@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.dependencies.auth import AdminUser
+from app.dependencies.auth import AdminUser, CurrentUser
 from app.models.llm_config import LlmConfig
 from app.services.llm_config import get_llm_config_row, update_llm_config
 
@@ -69,10 +69,12 @@ async def get_llm_config(
 @router.put("/llm-config", response_model=LlmConfigResponse)
 async def put_llm_config(
     body: LlmConfigUpdateRequest,
-    _admin: AdminUser,
+    current_user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> LlmConfigResponse:
     """Update runtime LLM config (admin only). Empty api_key clears override."""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Forbidden")
     row = await update_llm_config(
         db,
         api_key=body.api_key,

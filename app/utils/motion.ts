@@ -138,7 +138,7 @@ export function animateGeneratingDots(dots: HTMLElement[], active: boolean): voi
 /** Short press scale via framer-motion/dom. */
 export function animatePress(el: Element): void {
   if (prefersReducedMotion()) return
-  animate(el, { scale: [1, 0.98, 1] }, { duration: 0.1 })
+  animate(el, { scale: [1, 0.96, 1] }, { duration: 0.1 })
 }
 
 /**

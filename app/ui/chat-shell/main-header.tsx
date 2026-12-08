@@ -3,7 +3,7 @@
  * Mobile: sidebar-open toggle + title share one flex row (no FAB collision).
  */
 import { animate } from 'framer-motion/dom'
-import { navigate, on, type Handle, type RemixNode } from 'remix/component'
+import { navigate, on, type Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
@@ -24,12 +24,9 @@ import { Icon, type IconName } from '../icons.tsx'
 
 export type ShellMainHeaderProps = {
   authenticated?: boolean
-  /** Non-interactive title (Library / content). Ignored when modelControl is set. */
-  knowledgeName?: string | null
-  /** Interactive model picker for the chat surface. */
-  modelControl?: RemixNode
-  /** Shared shell glass overlay (chat + AppShell content). Model picker stays chat-only. */
+  title?: string | null
   glassChrome?: boolean
+  hideTitle?: boolean
   /** Serializable trailing action (clientEntry-safe). Profile Edit, etc. */
   trailingActionHref?: string | null
   trailingActionLabel?: string | null
@@ -41,14 +38,14 @@ export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
   return () => {
     let {
       authenticated = false,
-      knowledgeName = null,
-      modelControl = null,
+      title: pageTitle = null,
       glassChrome = false,
+      hideTitle = false,
       trailingActionHref = null,
       trailingActionLabel = null,
       trailingActionIcon = null,
     } = handle.props
-    let title = knowledgeName?.trim() || SHELL_COPY.modelName
+    let title = (authenticated && pageTitle?.trim()) || SHELL_COPY.modelName
     let glass = glassChrome ? 'true' : undefined
     let trailingHref = trailingActionHref?.trim() || ''
     let trailingLabel = trailingActionLabel?.trim() || ''
@@ -72,24 +69,9 @@ export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
           >
             <Icon name="SidebarOpenLeft" size={20} />
           </button>
-          {modelControl ? (
-            modelControl
-          ) : authenticated ? (
-            <span mix={modelSelectorStyle} aria-label="Page title" data-glass={glass}>
-              <span mix={modelNameStyle}>{title}</span>
-            </span>
-          ) : (
-            <button
-              type="button"
-              mix={modelSelectorStyle}
-              aria-haspopup="listbox"
-              disabled
-              data-glass={glass}
-            >
-              <span mix={modelNameStyle}>{SHELL_COPY.modelName}</span>
-              <Icon name="ChevronDown" size={16} />
-            </button>
-          )}
+          <span hidden={hideTitle} mix={modelSelectorStyle} aria-label="Page title" title={hideTitle ? undefined : title} data-glass={glass}>
+            <span mix={modelNameStyle}>{hideTitle ? null : title}</span>
+          </span>
         </div>
         {!authenticated ? (
           <div mix={headerActionsStyle}>

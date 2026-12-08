@@ -84,20 +84,15 @@ async def patch_conversation(
     current_user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> ConversationSummary:
-    """Update title and/or llm_model on an owned conversation."""
+    """Rename a conversation on an owned conversation."""
     title = body.title.strip() if body.title is not None else None
-    if body.title is not None and not title:
+    if not title:
         raise HTTPException(status_code=400, detail="Title cannot be empty")
-    if title is None and body.llm_model is None:
-        raise HTTPException(
-            status_code=400, detail="Provide title and/or llm_model"
-        )
     summary = await update_conversation(
         db,
         user_id=current_user.id,
         conversation_id=conversation_id,
         title=title,
-        llm_model=body.llm_model,
     )
     if summary is None:
         raise HTTPException(status_code=404, detail="Conversation not found")

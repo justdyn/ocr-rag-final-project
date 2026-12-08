@@ -448,8 +448,9 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
                     llmConfig.base_url = (e.target as HTMLInputElement).value
                     handle.update()
                   }}
-                  onModelInput={(e) => {
-                    llmConfig.model = (e.target as HTMLInputElement).value
+                  onModelChange={(model) => {
+                    llmConfig.model = model
+                    llmConfig.success = null
                     handle.update()
                   }}
                   onSave={saveLlmConfig}

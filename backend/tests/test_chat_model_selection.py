@@ -1,21 +1,11 @@
-"""Per-conversation llm_model PATCH + prepare_chat model resolution.
-
-Run: backend/.venv/Scripts/python.exe backend/tests/test_chat_model_selection.py
-"""
+"""Chat stream uses the administrator default, including for older clients."""
 from __future__ import annotations
 
 import asyncio
-import os
-import sys
-import time
-from pathlib import Path
-from typing import Any
 from unittest.mock import AsyncMock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import httpx
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.models  # noqa: F401
@@ -25,9 +15,7 @@ from app.dependencies.auth import get_current_user
 from app.tensho import create_app
 from app.models.conversation import Conversation
 from app.models.user import User
-from app.schemas.chat import ChatCompletionRequest
-from app.services.chat import prepare_chat
-from app.services.conversations import update_conversation
+from app.models.llm_config import LlmConfig
 
 
 class FakeProvider:
@@ -38,37 +26,18 @@ class FakeProvider:
         return None
 
     async def stream_chat(self, *, messages: list[dict[str, str]]):
-        if False:
-            yield ""
+        yield "Test reply"
 
     async def complete_chat(self, *, messages: list[dict[str, str]]) -> str:
-        return "ok"
+        return '{"title": "Generated test title"}'
 
 
-async def main() -> None:
-    os.environ["LLM_API_KEY"] = "test-key"
-    os.environ["LLM_MODEL"] = "gpt-4o-mini"
-    os.environ["LLM_BASE_URL"] = "https://api.openai.com/v1"
-    get_settings.cache_clear()
-
-    # Schema: reject invalid model ids
-    try:
-        ChatCompletionRequest(
-            scope_type="knowledge",
-            scope_id="k1",
-            query="hello",
-            model="bad model!",
-        )
-        raise AssertionError("expected validation error")
-    except Exception:
-        pass
-
+async def check_stream() -> None:
     engine = create_async_engine("sqlite+aiosqlite://")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     Session = async_sessionmaker(engine, expire_on_commit=False)
 
-    old = int(time.time()) - 100
     async with Session() as db:
         db.add(
             Conversation(
@@ -78,72 +47,17 @@ async def main() -> None:
                 title="Thread",
                 title_source="auto",
                 llm_model="stored/model",
-                created_at=old,
-                updated_at=old,
+                created_at=1,
+                updated_at=1,
+            )
+        )
+        db.add(
+            LlmConfig(
+                id="default", llm_api_key="test-key", llm_model="admin/default", updated_at=1
             )
         )
         await db.commit()
 
-        summary = await update_conversation(
-            db,
-            user_id="u1",
-            conversation_id="c1",
-            llm_model="openai/gpt-4o",
-        )
-        assert summary is not None
-        assert summary.llm_model == "openai/gpt-4o"
-
-        row = await db.scalar(select(Conversation).where(Conversation.id == "c1"))
-        assert row is not None
-        assert row.llm_model == "openai/gpt-4o"
-        assert row.title == "Thread"  # title untouched
-
-    # prepare_chat: request model wins and persists
-    captured: dict[str, Any] = {}
-
-    def factory() -> FakeProvider:
-        # Called without kwargs from prepare_chat when provider_factory set;
-        # we still assert resolution via a patched get_llm_provider path below.
-        return FakeProvider(model="factory-default")
-
-    async with Session() as db:
-        fake_retrieval = type(
-            "R",
-            (),
-            {"results": []},
-        )()
-
-        with (
-            patch(
-                "app.services.chat.run_query",
-                new=AsyncMock(return_value=fake_retrieval),
-            ),
-            patch(
-                "app.services.chat.get_llm_provider",
-                side_effect=lambda **kw: captured.setdefault(
-                    "provider", FakeProvider(**kw)
-                )
-                or captured["provider"],
-            ),
-        ):
-            prepared, provider = await prepare_chat(
-                db,
-                user_id="u1",
-                scope_type="knowledge",
-                scope_id="k-missing-ok-empty",
-                query="What is SPJ?",
-                conversation_id="c1",
-                model="anthropic/claude-sonnet",
-            )
-            assert prepared.conversation_id == "c1"
-            assert isinstance(provider, FakeProvider)
-            assert provider.model == "anthropic/claude-sonnet"
-
-        row = await db.scalar(select(Conversation).where(Conversation.id == "c1"))
-        assert row is not None
-        assert row.llm_model == "anthropic/claude-sonnet"
-
-    # PATCH route contract for llm_model
     app = create_app()
 
     async def override_get_db():
@@ -166,19 +80,42 @@ async def main() -> None:
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        res = await client.patch(
-            "/api/conversations/c1",
-            json={"llm_model": "google/gemini-2.5-pro"},
-        )
-        assert res.status_code == 200, res.text
-        body = res.json()
-        assert body["llm_model"] == "google/gemini-2.5-pro"
+        response = await client.patch("/api/conversations/c1", json={"llm_model": "other"})
+        assert response.status_code == 400
 
-        res = await client.patch("/api/conversations/c1", json={})
-        assert res.status_code == 400
+        fake_retrieval = type("Retrieval", (), {"results": []})()
+        with (
+            patch("app.services.chat.run_query", new=AsyncMock(return_value=fake_retrieval)),
+            patch("app.services.chat.get_llm_provider", side_effect=FakeProvider) as provider,
+            patch("app.services.chat.AsyncSessionLocal", Session),
+            patch("app.services.title.AsyncSessionLocal", Session),
+        ):
+            response = await client.post(
+                "/api/chat/completions",
+                json={
+                    "scope_type": "knowledge",
+                    "scope_id": "k1",
+                    "query": "What is SPJ?",
+                    "conversation_id": "c1",
+                    "model": "some-other-model",
+                },
+            )
+        assert response.status_code == 200, response.text
+        assert "Test reply" in response.text
+        assert "Generated test title" in response.text
+        assert "event: done" in response.text
+        assert provider.call_args.kwargs["model"] == "admin/default"
 
-    print("test_chat_model_selection: ok")
+        response = await client.put("/api/admin/llm-config", json={"model": "other"})
+        assert response.status_code == 403
+
+    await engine.dispose()
 
 
-if __name__ == "__main__":
-    asyncio.run(main())
+def test_stream_uses_admin_default(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_MODEL", "environment/default")
+    get_settings.cache_clear()
+    try:
+        asyncio.run(check_stream())
+    finally:
+        get_settings.cache_clear()

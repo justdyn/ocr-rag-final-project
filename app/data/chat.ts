@@ -14,8 +14,6 @@ export type ChatCompletionsBody = {
   k?: number
   /** Owned file ids to snapshot onto the persisted user message. */
   attachment_file_ids?: string[]
-  /** Optional generalist model id for this turn / new conversation. */
-  model?: string | null
 }
 
 export type ModelListItem = {
@@ -76,7 +74,6 @@ export async function proxyKnowledgeChatStream(
       ...(body.attachment_file_ids?.length
         ? { attachment_file_ids: body.attachment_file_ids }
         : {}),
-      ...(body.model?.trim() ? { model: body.model.trim() } : {}),
     },
   })
 
@@ -151,19 +148,10 @@ export async function renameConversation(
   conversationId: string,
   title: string,
 ): Promise<Response> {
-  return patchConversation(accessToken, conversationId, { title })
-}
-
-/** PATCH title and/or llm_model on an owned conversation. */
-export async function patchConversation(
-  accessToken: string,
-  conversationId: string,
-  body: { title?: string; llm_model?: string },
-): Promise<Response> {
   return backendFetch(`/api/conversations/${conversationId}`, {
     method: 'PATCH',
     accessToken,
-    body,
+    body: { title },
   })
 }
 

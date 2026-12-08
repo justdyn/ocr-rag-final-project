@@ -65,7 +65,7 @@ let { ChatModelSelector } = await import('./model-selector.tsx')
 let { SHELL_COPY } = await import('../../utils/chat-shell-copy.ts')
 
 function triggerLabel(root: Element): string {
-  let btn = root.querySelector('button[aria-haspopup="listbox"]')
+  let btn = root.querySelector('button[aria-expanded]')
   assert.ok(btn, 'model trigger present')
   let span = btn.querySelector('span')
   return (span?.textContent ?? '').trim()

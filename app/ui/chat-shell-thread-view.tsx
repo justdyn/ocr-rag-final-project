@@ -5,10 +5,6 @@ import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 import { ChatHero } from './chat-shell/chat-hero.tsx'
 import { renderSpjDraftDialog } from './chat-shell/spj-draft-dialog.tsx'
 import { ShellMainHeader } from './chat-shell/main-header.tsx'
-import {
-  ChatModelSelector,
-  type ModelOption,
-} from './chat-shell/model-selector.tsx'
 import { ChatShellComposer } from './chat-shell-composer.tsx'
 import {
   chatColumnStyle,
@@ -40,12 +36,7 @@ export function renderChatShellThread({
   composerReset,
   sendQuery,
   onScopeReady,
-  modelPickerOpen,
-  selectedModelId,
-  selectedModelLabel,
-  onModelSelect,
-  onCatalogHint,
-  onModelPickerOpenChange,
+  title,
   bindListScroll,
   showScopePrompt,
   animateLocalIds,
@@ -59,6 +50,7 @@ export function renderChatShellThread({
   onSpjDraftOpen,
   onSpjDraftClose,
   onSpjGenerated,
+  homeGreeting,
 }: {
   authenticated: boolean
   messages: ChatMessage[]
@@ -70,12 +62,7 @@ export function renderChatShellThread({
   composerReset: number
   sendQuery: (query: string, sent: SentAttachment[]) => void
   onScopeReady: (id: string, name: string) => void
-  modelPickerOpen: boolean
-  selectedModelId: string | null
-  selectedModelLabel: string
-  onModelSelect: (model: ModelOption) => void
-  onCatalogHint: (model: ModelOption) => void
-  onModelPickerOpenChange: (open: boolean) => void
+  title?: string
   bindListScroll: (node: HTMLElement) => void
   showScopePrompt: boolean
   animateLocalIds: Set<string>
@@ -89,10 +76,11 @@ export function renderChatShellThread({
   onSpjDraftOpen: (draft: SpjDraftSerializable, opener: HTMLButtonElement) => void
   onSpjDraftClose: () => void
   onSpjGenerated: (message: ChatMessage) => void
+  homeGreeting?: string
 }) {
   let inChatMode =
     authenticated &&
-    (messages.length > 0 || Boolean(knowledgeId && conversationId))
+    (messages.length > 0 || Boolean(conversationId))
   let banner = streamError ? chatErrorBannerCopy(streamError) : null
   let showEmptyStage = !inChatMode
 
@@ -111,26 +99,8 @@ export function renderChatShellThread({
   )
 
   return (
-    <div
-      mix={mainStyle}
-      data-model-picker-open={modelPickerOpen ? 'true' : 'false'}
-    >
-      <ShellMainHeader
-        authenticated={authenticated}
-        glassChrome
-        modelControl={
-          authenticated ? (
-            <ChatModelSelector
-              glassChrome
-              selectedModelId={selectedModelId}
-              selectedModelLabel={selectedModelLabel}
-              onSelect={onModelSelect}
-              onCatalogHint={onCatalogHint}
-              onOpenChange={onModelPickerOpenChange}
-            />
-          ) : undefined
-        }
-      />
+    <div mix={mainStyle}>
+      <ShellMainHeader authenticated={authenticated} glassChrome hideTitle={!conversationId} title={title} />
       <div
         mix={[
           chatScrollRegionStyle,
@@ -148,7 +118,7 @@ export function renderChatShellThread({
               mix={showScopePrompt ? emptyStageHiddenStyle : undefined}
               aria-hidden={showScopePrompt ? 'true' : undefined}
             >
-              <ChatHero />
+              <ChatHero greeting={homeGreeting} />
             </div>
             {showScopePrompt ? (
               <div mix={scopePromptStyle} role="dialog" aria-labelledby="scope-prompt-title">
@@ -192,7 +162,6 @@ export function renderChatShellThread({
           mix={composerDockStyle}
           data-composer-dock=""
           data-empty={showEmptyStage ? 'true' : 'false'}
-          aria-hidden={modelPickerOpen ? 'true' : undefined}
         >
           <div mix={chatColumnStyle}>
             <ChatDockControls

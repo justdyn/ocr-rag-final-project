@@ -5,6 +5,7 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
+import { ChatModelSelector } from './chat-shell/model-selector.tsx'
 import { FormField } from './form-field.tsx'
 import {
   settingsModalSectionTitleStyle,
@@ -33,14 +34,15 @@ export interface LlmPaneProps {
   config: LlmConfigFormState
   onApiKeyInput: (event: Event) => void
   onBaseUrlInput: (event: Event) => void
-  onModelInput: (event: Event) => void
+  onModelChange: (model: string) => void
   onSave: () => void
   onClear: () => void
 }
 
 export function LlmPane(handle: Handle<LlmPaneProps>) {
+  let catalogFailed = false
   return () => {
-    let { config, onApiKeyInput, onBaseUrlInput, onModelInput, onSave, onClear } = handle.props
+    let { config, onApiKeyInput, onBaseUrlInput, onModelChange, onSave, onClear } = handle.props
     return (
       <div>
         <h3 mix={settingsModalSectionTitleStyle}>LLM / API</h3>
@@ -93,22 +95,33 @@ export function LlmPane(handle: Handle<LlmPaneProps>) {
                   </span>
                 }
               />
-              <FormField
-                id="settings-llm-model"
-                name="model"
-                label="Default Model"
-                variant="shell"
-                layout="row"
-                value={config.model}
-                placeholder="gpt-4o-mini"
-                disabled={config.saving}
-                onInput={onModelInput}
-                hint={
-                  <span mix={settingsModalInputHintStyle}>
-                    Model used when none specified in chat. Leave blank to keep current.
-                  </span>
-                }
-              />
+              {catalogFailed ? (
+                <FormField
+                  id="settings-llm-model"
+                  name="model"
+                  label="Default Model"
+                  variant="shell"
+                  layout="row"
+                  value={config.model}
+                  placeholder="gpt-4o-mini"
+                  onInput={(event) => onModelChange((event.target as HTMLInputElement).value)}
+                  hint="Could not load models. Enter a model ID."
+                />
+              ) : (
+                <div mix={settingsModalFieldStyle}>
+                  <span id="settings-llm-model-label">Default Model</span>
+                  <ChatModelSelector
+                    labelledBy="settings-llm-model-label"
+                    selectedModelId={config.model || null}
+                    selectedModelLabel={config.model}
+                    onSelect={(model) => onModelChange(model.id)}
+                    onLoadError={() => {
+                      catalogFailed = true
+                      handle.update()
+                    }}
+                  />
+                </div>
+              )}
               {config.error && (
                 <div role="alert" mix={settingsModalAlertErrorStyle}>
                   {config.error}

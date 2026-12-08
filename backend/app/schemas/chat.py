@@ -2,27 +2,11 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 ScopeType = Literal["file", "knowledge"]
-
-_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-/:]*$")
-
-
-def normalize_model_id(value: str | None) -> str | None:
-    """Return a sanitized model id or None when empty/invalid."""
-    if value is None:
-        return None
-    cleaned = value.strip()
-    if not cleaned:
-        return None
-    if len(cleaned) > 128 or not _MODEL_ID_RE.match(cleaned):
-        raise ValueError("Invalid model id")
-    return cleaned
-
 
 class ChatCompletionRequest(BaseModel):
     scope_type: ScopeType
@@ -39,14 +23,6 @@ class ChatCompletionRequest(BaseModel):
         le=50,
         description="Retrieval top-k; defaults to CHAT_RETRIEVAL_K",
     )
-    # Optional generalist model override (generation layer only).
-    model: str | None = Field(default=None, max_length=128)
-
-    @field_validator("model")
-    @classmethod
-    def _validate_model(cls, value: str | None) -> str | None:
-        return normalize_model_id(value)
-
 
 
 class ChatSource(BaseModel):
@@ -89,12 +65,6 @@ class ConversationUpdate(BaseModel):
     """PATCH /api/conversations/{id} — at least one field required at the router."""
 
     title: str | None = Field(default=None, max_length=200)
-    llm_model: str | None = Field(default=None, max_length=128)
-
-    @field_validator("llm_model")
-    @classmethod
-    def _validate_llm_model(cls, value: str | None) -> str | None:
-        return normalize_model_id(value)
 
 
 # Backward-compatible alias used by older imports/tests.
