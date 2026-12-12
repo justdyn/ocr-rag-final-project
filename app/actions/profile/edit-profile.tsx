@@ -1,3 +1,4 @@
+import { Alert } from '../../ui/primitives/alert.tsx'
 /**
  * Profile edit panel — click-avatar upload + shell FormField name (styleguide §3.5).
  * Grayscale hex/css() shell skin. clientEntry — setup-scope variables only, no React hooks.
@@ -55,7 +56,7 @@ const avatarStyle = css({
   cursor: 'pointer',
   transition: 'opacity 0.15s ease',
   '&:hover': { opacity: 0.85 },
-  '&:focus-visible': { outline: '2px solid #1a1a1a', outlineOffset: '2px' },
+  '&:focus-visible': { outline: '2px solid var(--color-oai-accent-blue)', outlineOffset: '2px' },
   '&:disabled': { opacity: 0.6, cursor: 'not-allowed' },
 })
 
@@ -122,13 +123,6 @@ const emailStyle = css({
   textAlign: 'center',
 })
 
-const errorStyle = css({
-  fontSize: '13px',
-  color: '#dc2626',
-  textAlign: 'center',
-  margin: 0,
-})
-
 const buttonStyle = css({
   alignSelf: 'flex-start',
   display: 'flex',
@@ -145,7 +139,7 @@ const buttonStyle = css({
   transition: 'opacity 0.15s ease, background-color 0.15s ease',
   '&:hover': { opacity: 0.85 },
   '&:active': { opacity: 1, backgroundColor: '#1a1a1a' },
-  '&:focus-visible': { outline: '2px solid #1a1a1a', outlineOffset: '2px' },
+  '&:focus-visible': { outline: '2px solid var(--color-oai-accent-blue)', outlineOffset: '2px' },
   '&:disabled': { opacity: 0.5, cursor: 'not-allowed' },
 })
 
@@ -291,9 +285,7 @@ export const EditProfilePanel = clientEntry(
             )}
           </div>
           {avatarError && (
-            <p mix={errorStyle} role="alert">
-              {avatarError}
-            </p>
+            <Alert tone="error" title={avatarError} />
           )}
           <h1 mix={nameStyle}>{userName}</h1>
           <p mix={emailStyle}>{userEmail}</p>

@@ -2,6 +2,7 @@ import { del, form, get, patch, post, put, route } from 'remix/routes'
 
 export const routes = route({
   assets: get('/assets/*path'),
+  uiGallery: get('/_ui'),
   home: '/',
   // Conversation identity — path param is canonical (not ?conversation=).
   chat: route('chat', {
@@ -53,6 +54,7 @@ export const routes = route({
     fields: get(':fileId/fields'),
     // Raw blob proxy for attachment thumbnails/modals (ownership enforced upstream).
     content: get(':fileId/content'),
+    preview: get(':fileId/preview'),
     destroy: del(':fileId'),
   }),
   // SPJ drafts, review, and package exports.

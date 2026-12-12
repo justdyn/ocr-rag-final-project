@@ -1,68 +1,39 @@
-/**
- * Primary app sidebar — shared chrome for chat shell (app/ui/, §2.1 / §3.5).
- */
+import { scrollFade } from '../utils/scroll-fade.ts'
 import { clientEntry, on, ref, type Handle, type SerializableProps } from 'remix/component'
-
 import { routes } from '../routes.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import {
-  defaultSidebarOpen,
-  SIDEBAR_MOBILE_QUERY,
-  SIDEBAR_OPEN_EVENT,
-  sidebarOpenAfterAuthChange,
-} from '../utils/chat-shell-sidebar.ts'
+import { NAV_DRAWER_QUERY, SIDEBAR_OPEN_EVENT } from '../utils/chat-shell-sidebar.ts'
+import { parseSidebarPref, serializeSidebarPref, sidebarCookie, SIDEBAR, type SidebarPref } from '../utils/sidebar-pref.ts'
 import { shellChatHref } from '../utils/chat-shell-urls.ts'
+import { trapTab } from '../utils/modal-focus.ts'
 import type { ConversationSummary } from '../utils/chat-types.ts'
-import { animateMenuFade } from '../utils/motion.ts'
 import {
-  CONVERSATION_UPSERT_EVENT,
-  conversationLabel,
-  dispatchConversationUpsert,
-  NEW_CHAT_EVENT,
-  upsertConversationList,
-  type ConversationUpsertDetail,
+  CONVERSATION_UPSERT_EVENT, conversationLabel, dispatchConversationUpsert,
+  NEW_CHAT_EVENT, upsertConversationList, type ConversationUpsertDetail,
 } from '../utils/new-chat.ts'
 import {
-  iconButtonStyle,
-  sidebarBackdropStyle,
-  sidebarConversationsStyle,
-  sidebarFooterNavStyle,
-  sidebarHeaderActionsStyle,
-  sidebarHeaderCollapsedStyle,
-  sidebarHeaderStyle,
-  sidebarHomeLinkStyle,
-  sidebarNavStyle,
-  sidebarSpacerStyle,
-  sidebarStyle,
-  sidebarItemLabelStyle,
-  sidebarItemRenameInputStyle,
-  sidebarItemStyle,
-  sidebarItemActiveStyle,
-  sidebarTrackStyle,
-  sidebarSectionLabelStyle,
+  sidebarBackdropStyle, sidebarConversationsStyle, sidebarFooterNavStyle, sidebarHeaderActionsStyle,
+  sidebarHeaderStyle, sidebarNavStyle, sidebarSpacerStyle,
+  sidebarStyle, sidebarItemLabelStyle, sidebarItemRenameInputStyle, sidebarItemStyle,
+  sidebarTrackStyle, sidebarSectionLabelStyle, accountWrapStyle,
 } from './styles/chat-shell/sidebar-styles.ts'
 import { TenshoSvg } from './tensho-svg.tsx'
 import { Icon } from './icons.tsx'
-import {
-  accountAvatar,
-  accountAvatarStyle,
-  accountDisplayName,
-  accountInitials,
-  accountMenuBody,
-  accountMenuStyle,
-  accountNameStyle,
-  accountTriggerStyle,
-  accountWrapStyle,
-} from './chat-shell/sidebar-account.tsx'
+import { accountAvatar, accountDisplayName } from './chat-shell/sidebar-account.tsx'
 import { SettingsModal } from './settings-modal.tsx'
 import { ConversationSearchModal } from './conversation-search-modal.tsx'
 import { SidebarCta } from './chat-shell/sidebar-cta.tsx'
 import { SidebarNavItem, type ShellNavItem } from './chat-shell/sidebar-nav-item.tsx'
+import { SidebarResize } from './chat-shell/sidebar-resize.tsx'
+import { Menu } from './primitives/menu.tsx'
+import { Dialog } from './primitives/dialog.tsx'
+import { Tooltip } from './primitives/tooltip.tsx'
 
 export type ShellActiveNav = 'chat' | 'library' | 'profile' | 'help'
 
 export interface ChatSidebarProps extends SerializableProps {
   initialOpen?: boolean
+  sidebarPref?: SidebarPref
   authenticated?: boolean
   activeNav?: ShellActiveNav
   activeKnowledgeId?: string | null
@@ -96,64 +67,48 @@ function buildPrimaryNav(
   ]
 }
 
-export const ChatSidebar = clientEntry(
-  import.meta.url,
-  function ChatSidebar(handle: Handle<ChatSidebarProps>) {
-    // SSR/unknown → closed; client matchMedia opens desktop. Do not default-open on mobile.
-    let isOpen =
-      handle.props.initialOpen ??
-      defaultSidebarOpen(
-        typeof window === 'undefined' ? null : window.matchMedia(SIDEBAR_MOBILE_QUERY),
-      )
-    let accountMenuOpen = false
-    let settingsModalOpen = false
-    let searchModalOpen = false
-    let accountMenuEl: HTMLElement | null = null
-    let accountRootEl: HTMLElement | null = null
-    // Setup-scope copies of SSR props so client-created chats can appear without reload.
+
+export const ChatSidebar = clientEntry(import.meta.url, function ChatSidebar(handle: Handle<ChatSidebarProps>) {
+    let pref = handle.props.sidebarPref ?? { ...parseSidebarPref(), collapsed: handle.props.initialOpen === false }
     let activeConversationId = handle.props.activeConversationId ?? null
-    let conversations: ConversationSummary[] = [
-      ...(handle.props.conversations ?? []),
-    ]
-    // Soft-nav reuses this clientEntry — sync only when SSR props change, not when
-    // client upsert/new-chat advances setup-scope ahead of still-stale props.
+    let conversations = [...(handle.props.conversations ?? [])]
     let appliedConversationId = handle.props.activeConversationId
     let appliedConversations = handle.props.conversations
-    // Inline rename edits the row in place without changing the active chat.
     let editingId: string | null = null
     let renameInputEl: HTMLInputElement | null = null
-    // Starts false so the first authenticated render (login 303 new mount) applies
-    // the viewport default. After that, lastAuthenticated tracks props so already-auth
-    // navigations do not re-open a sidebar the user closed.
-    let lastAuthenticated = false
+    let track: HTMLDivElement | undefined
+    let mobile = false
+    let drawer = false
+    let drawerOpener: HTMLElement | null = null
+    let searchOpener: HTMLElement | null = null
+    let settingsOpener: HTMLElement | null = null
+    let helpOpener: HTMLElement | null = null
+    let signOutForm: HTMLFormElement | undefined
+    let accountTrigger: HTMLElement | null = null
 
-    function setAccountMenuOpen(next: boolean) {
-      accountMenuOpen = next
-      handle.update()
-      // Opacity fade — expandCollapse height anim is for in-flow panels, not absolute menus.
-      handle.queueTask(() => {
-        if (accountMenuEl) animateMenuFade(accountMenuEl, next)
-      })
-    }
-
-    function setSettingsModalOpen(next: boolean) {
-      settingsModalOpen = next
-      handle.update()
-      if (next) {
-        // Body scroll lock for modal
-        document.body.style.overflow = 'hidden'
-      } else {
-        document.body.style.overflow = ''
-      }
-    }
-
-    function setSearchModalOpen(next: boolean) {
-      searchModalOpen = next
+    function commit(next: SidebarPref) {
+      pref = next
+      let shell = track?.closest<HTMLElement>('[data-shell]')
+      shell?.style.setProperty('--sidebar-w', (next.collapsed ? SIDEBAR.rail : next.width) + 'px')
+      if (shell) shell.dataset.sidebarCollapsed = String(next.collapsed)
+      document.cookie = sidebarCookie + '=' + encodeURIComponent(serializeSidebarPref(next)) + '; Path=/; SameSite=Lax; Max-Age=31536000'
+      window.dispatchEvent(new Event('tensho:sidebar-resize'))
       handle.update()
     }
 
-    // Optimistic rename commit (Enter/blur). Cancel = exit only; revert restores the
-    // pre-PATCH row snapshot. Same-origin PATCH through the BFF (routes.chat.rename).
+    function setDrawer(next: boolean) {
+      drawer = next
+      handle.update()
+      if (next) handle.queueTask(() => track?.querySelector<HTMLElement>('[aria-label="Close sidebar"]')?.focus())
+      else drawerOpener?.focus()
+    }
+
+    function startRename(id: string) {
+      editingId = id
+      handle.update()
+      handle.queueTask(() => { renameInputEl?.focus(); renameInputEl?.select() })
+    }
+
     function commitRename(id: string, rawTitle: string) {
       if (editingId !== id) return
       let row = conversations.find((item) => item.id === id)
@@ -188,94 +143,43 @@ export const ChatSidebar = clientEntry(
       })
     }
 
-    // Register on setup (same window-event pattern as NEW_CHAT_EVENT → main panel).
+
     if (typeof window !== 'undefined') {
-      // First paint after login 303/full load: setup may run before layout viewport
-      // is current. Re-apply matchMedia so desktop opens and mobile stays closed.
-      handle.queueTask(() => {
-        isOpen = defaultSidebarOpen(window.matchMedia(SIDEBAR_MOBILE_QUERY))
-        if (!isOpen) accountMenuOpen = false
-        handle.update()
-      })
-      let onNewChat = () => {
-        activeConversationId = null
+      let query = window.matchMedia(NAV_DRAWER_QUERY)
+      const listen = { signal: handle.signal }
+      function syncViewport() {
+        mobile = query.matches
+        if (!mobile) drawer = false
         handle.update()
       }
-      let onConversationUpsert = (event: Event) => {
+      handle.queueTask(syncViewport)
+      query.addEventListener('change', syncViewport, listen)
+      window.addEventListener(SIDEBAR_OPEN_EVENT, () => {
+        drawerOpener = document.activeElement as HTMLElement | null
+        if (query.matches) setDrawer(true)
+        else commit({ ...pref, collapsed: false })
+      }, listen)
+      window.addEventListener(NEW_CHAT_EVENT, () => {
+        activeConversationId = null
+        handle.update()
+      }, listen)
+      window.addEventListener(CONVERSATION_UPSERT_EVENT, event => {
         let detail = (event as CustomEvent<ConversationUpsertDetail>).detail
         if (!detail?.conversation?.id) return
         if (detail.activate !== false) activeConversationId = detail.conversation.id
-        conversations = upsertConversationList(
-          conversations,
-          detail.conversation,
-        )
+        conversations = upsertConversationList(conversations, detail.conversation)
         handle.update()
-      }
-      let onSidebarOpen = () => {
-        isOpen = true
-        handle.update()
-      }
-      let onKeyDown = (event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return
-        // Editing owns Esc first — cancel rename instead of closing the sidebar.
-        if (editingId !== null) {
+      }, listen)
+      window.addEventListener('keydown', event => {
+        if (event.defaultPrevented || searchOpener || settingsOpener || helpOpener) return
+        if (event.key === 'Escape' && editingId !== null) {
           editingId = null
           handle.update()
-          return
-        }
-        // Search modal owns Esc before settings/account/sidebar
-        if (searchModalOpen) {
-          setSearchModalOpen(false)
-          return
-        }
-        // Settings modal owns Esc before account menu / sidebar
-        if (settingsModalOpen) {
-          setSettingsModalOpen(false)
-          return
-        }
-        if (accountMenuOpen) {
-          setAccountMenuOpen(false)
-          return
-        }
-        if (isOpen) {
-          isOpen = false
-          handle.update()
-        }
-      }
-      let onPointerDown = (event: PointerEvent) => {
-        if (!accountMenuOpen || !accountRootEl) return
-        if (accountRootEl.contains(event.target as Node)) return
-        setAccountMenuOpen(false)
-      }
-      window.addEventListener(NEW_CHAT_EVENT, onNewChat)
-      window.addEventListener(CONVERSATION_UPSERT_EVENT, onConversationUpsert)
-      window.addEventListener(SIDEBAR_OPEN_EVENT, onSidebarOpen)
-      window.addEventListener('keydown', onKeyDown)
-      window.addEventListener('pointerdown', onPointerDown)
-
-      let mobileQuery = window.matchMedia(SIDEBAR_MOBILE_QUERY)
-      let lastMobile = mobileQuery.matches
-      let syncViewport = () => {
-        let mobile = mobileQuery.matches
-        if (mobile === lastMobile) return
-        lastMobile = mobile
-        isOpen = defaultSidebarOpen(mobileQuery)
-        if (!isOpen) accountMenuOpen = false
-        handle.update()
-      }
-      // matchMedia `change` plus resize: some environments update matches without firing change.
-      mobileQuery.addEventListener('change', syncViewport)
-      window.addEventListener('resize', syncViewport)
-
-      handle.signal.addEventListener('abort', () => {
-        window.removeEventListener(NEW_CHAT_EVENT, onNewChat)
-        window.removeEventListener(CONVERSATION_UPSERT_EVENT, onConversationUpsert)
-        window.removeEventListener(SIDEBAR_OPEN_EVENT, onSidebarOpen)
-        window.removeEventListener('keydown', onKeyDown)
-        window.removeEventListener('pointerdown', onPointerDown)
-        mobileQuery.removeEventListener('change', syncViewport)
-        window.removeEventListener('resize', syncViewport)
-      })
+        } else if (drawer && event.key === 'Escape') {
+          event.preventDefault()
+          setDrawer(false)
+        } else if (drawer && track) trapTab(event, track)
+      }, listen)
     }
 
     return () => {
@@ -283,317 +187,154 @@ export const ChatSidebar = clientEntry(
       if (props.activeConversationId !== appliedConversationId) {
         appliedConversationId = props.activeConversationId
         activeConversationId = appliedConversationId ?? null
+        if (drawer) setDrawer(false)
       }
       if (props.conversations !== appliedConversations) {
         appliedConversations = props.conversations
         conversations = [...(appliedConversations ?? [])]
       }
 
-      let authenticated = handle.props.authenticated ?? false
-      let nextOpen = sidebarOpenAfterAuthChange(
-        lastAuthenticated,
-        authenticated,
-        typeof window === 'undefined' ? null : window.matchMedia(SIDEBAR_MOBILE_QUERY),
-      )
-      if (nextOpen !== null) {
-        isOpen = nextOpen
-        if (!isOpen) accountMenuOpen = false
-      }
-      lastAuthenticated = authenticated
-      let activeNav = handle.props.activeNav ?? 'chat'
-      let userName = handle.props.userName ?? ''
-      let userEmail = handle.props.userEmail ?? ''
-      let userRole = handle.props.userRole ?? ''
-      let userProfileImageUrl = handle.props.userProfileImageUrl ?? null
-      let primaryNav = buildPrimaryNav(authenticated, activeNav, activeConversationId)
+      let {
+        authenticated = false, activeNav = 'chat', userName = '', userEmail = '', userProfileImageUrl,
+      } = props
+      let compact = !mobile && pref.collapsed
+      let isOpen = mobile ? drawer : !compact
       let displayName = accountDisplayName(userName, userEmail)
-      let initials = accountInitials(userName, userEmail)
-      let compact = !isOpen
       let searchCanOpen = authenticated && conversations.length > 0
-      let searchButton = (
-        <button
-          key="search"
-          type="button"
-          aria-label={SHELL_COPY.conversationSearchLabel}
-          aria-hidden={searchCanOpen ? 'false' : 'true'}
-          tabIndex={searchCanOpen ? 0 : -1}
-          mix={[
-            iconButtonStyle,
-            on('click', () => {
-              if (!searchCanOpen) return
-              setSearchModalOpen(true)
-            }),
-          ]}
-        >
-          <Icon
-            key="hdr-search"
-            name="Search"
-            size={20}
-          />
-        </button>
-      )
-      let toggleButton = (
-        <button
-          key="toggle"
-          type="button"
-          aria-label={isOpen ? 'Close sidebar' : 'Open sidebar'}
-          mix={[
-            iconButtonStyle,
-            on('click', () => {
-              isOpen = !isOpen
-              if (!isOpen) accountMenuOpen = false
-              handle.update()
-            }),
-          ]}
-        >
-          <Icon
-            key={isOpen ? 'hdr-close' : 'hdr-open'}
-            name={isOpen ? 'SidebarCollapseLeft' : 'SidebarOpenLeft'}
-            size={20}
-          />
-        </button>
-      )
-      // Stable DOM: Toggle then Search. Visual via CSS row-reverse (open) / column (collapsed).
-      let headerActions = [toggleButton, searchButton]
+      function openSearch(event: MouseEvent) {
+        searchOpener = event.currentTarget as HTMLElement
+        handle.update()
+      }
+      function toggle() {
+        if (mobile) setDrawer(!drawer)
+        else commit({ ...pref, collapsed: !pref.collapsed })
+      }
 
-      return (
-        <>
-          <button
-            type="button"
-            aria-label="Close sidebar backdrop"
-            data-open={isOpen ? 'true' : 'false'}
-            mix={[
-              sidebarBackdropStyle,
-              on('click', () => {
-                isOpen = false
-                accountMenuOpen = false
-                handle.update()
-              }),
-            ]}
-          />
-
-          <div data-open={isOpen ? 'true' : 'false'} mix={sidebarTrackStyle}>
-            <aside
-              data-open={isOpen ? 'true' : 'false'}
-              mix={sidebarStyle}
-              aria-label="Chat navigation"
-            >
-              <div
-                data-collapsed={isOpen ? 'false' : 'true'}
-                mix={[sidebarHeaderStyle, isOpen ? undefined : sidebarHeaderCollapsedStyle]}
-              >
-                {/* Always <a>+actions: omitting Home when collapsed hydrates as `tag button a`. */}
-                <a
-                  key="home"
-                  href={routes.home.href()}
-                  aria-label="Home"
-                  aria-hidden={isOpen ? 'false' : 'true'}
-                  tabIndex={isOpen ? 0 : -1}
-                  data-collapsed={isOpen ? 'false' : 'true'}
-                  mix={[iconButtonStyle, sidebarHomeLinkStyle]}
-                  className="w-auto! min-w-0 px-2!"
-                >
-                  <TenshoSvg className="h-2.5 w-24 shrink-0" />
-                </a>
-                <div
-                  data-collapsed={isOpen ? 'false' : 'true'}
-                  mix={sidebarHeaderActionsStyle}
-                >
-                  {headerActions}
-                </div>
+      return <>
+        <button type="button" aria-label="Close sidebar backdrop" tabIndex={-1}
+          data-open={String(drawer)} mix={[sidebarBackdropStyle, on('click', () => setDrawer(false))]} />
+        <div data-sidebar-track="" data-open={String(isOpen)} data-drawer-open={String(drawer)}
+          inert={mobile && !drawer}
+          role={drawer ? 'dialog' : undefined} aria-modal={drawer || undefined} aria-label={drawer ? 'Chat navigation' : undefined}
+          mix={[sidebarTrackStyle, ref(node => { track = node })]}>
+          <aside id="chat-navigation" data-open={String(isOpen)} data-drawer-open={String(drawer)}
+            aria-label="Chat navigation" mix={sidebarStyle}>
+            <div data-collapsed={String(compact)} mix={sidebarHeaderStyle}>
+              <a href={routes.home.href()} aria-label="Home" data-sidebar-logo=""
+                className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-oai-md px-oai-4 text-oai-text-primary focus-visible:outline-2 focus-visible:outline-oai-accent-blue">
+                <TenshoSvg animated={false} className="h-auto w-24 shrink-0" />
+              </a>
+              <div data-collapsed={String(compact)} mix={sidebarHeaderActionsStyle}>
+                <Tooltip id="sidebar-toggle-help" label={isOpen ? 'Close sidebar' : 'Open sidebar'}
+                  description={isOpen ? 'Close sidebar' : 'Open sidebar'} side="end"
+                  icon={<Icon name="Sidebar" size={24} />} onClick={toggle} />
+                <span hidden={!searchCanOpen}>
+                  <Tooltip id="sidebar-search-help" label={SHELL_COPY.conversationSearchLabel}
+                    description={SHELL_COPY.conversationSearchLabel} side="end"
+                    icon={<Icon name="Search" size={20} />} variant="ghost" onClick={openSearch} />
+                </span>
               </div>
-
-              <nav data-sidebar-nav="" mix={sidebarNavStyle}>
-                {primaryNav.map((item) => (
-                  <SidebarNavItem
-                    key={item.label}
-                    href={item.href}
-                    icon={item.icon}
-                    label={item.label}
-                    active={item.active}
-                    resetChatOnSamePath={item.resetChatOnSamePath}
-                  />
-                ))}
-              </nav>
-
-              {authenticated && conversations.length > 0 ? (
-                <nav
-                  data-sidebar-nav=""
-                  mix={sidebarConversationsStyle}
-                  // Internal sidebar scroller opts out of the root Lenis hijack (§4.3).
-                  data-lenis-prevent=""
-                  aria-label={SHELL_COPY.conversations}
-                  data-collapsed={isOpen ? 'false' : 'true'}
-                  aria-hidden={isOpen ? 'false' : 'true'}
-                >
-                  <p
-                    data-collapsed={isOpen ? 'false' : 'true'}
-                    mix={sidebarSectionLabelStyle}
-                  >
-                    {SHELL_COPY.conversations}
-                  </p>
-                  {conversations.map((row) => {
-                    let href = shellChatHref(row.id)
-                    let active = activeConversationId === row.id && activeNav === 'chat'
-                    let editing = editingId === row.id
-                    return (
-                      <a
-                        key={row.id}
-                        href={href}
-                        data-sidebar-item=""
-                        aria-label={conversationLabel(row)}
-                        title={conversationLabel(row)}
-                        mix={[
-                          sidebarItemStyle,
-                          active ? sidebarItemActiveStyle : undefined,
-                          on('click', (event) => {
-                            // Swallow navigation while this row is being renamed.
-                            if (editingId === row.id) event.preventDefault()
-                          }),
-                          on('dblclick', () => {
-                            editingId = row.id
-                            handle.update()
-                            handle.queueTask(() => {
-                              renameInputEl?.focus()
-                              renameInputEl?.select()
-                            })
-                          }),
-                        ]}
-                      >
-                        {editing ? (
-                          <input
-                            type="text"
-                            defaultValue={row.title ?? ''}
-                            maxLength={200}
-                            aria-label="Rename conversation"
-                            data-sidebar-label=""
-                            mix={[
-                              sidebarItemRenameInputStyle,
-                              ref((node) => {
-                                renameInputEl = node as HTMLInputElement
-                              }),
-                              on('keydown', (event) => {
-                                if (event.key !== 'Enter') return
-                                event.preventDefault()
-                                commitRename(
-                                  row.id,
-                                  (event.target as HTMLInputElement).value,
-                                )
-                              }),
-                              on('blur', (event) => {
-                                commitRename(
-                                  row.id,
-                                  (event.target as HTMLInputElement).value,
-                                )
-                              }),
-                            ]}
-                          />
-                        ) : (
-                          <span data-sidebar-label="" mix={sidebarItemLabelStyle}>
-                            {conversationLabel(row)}
-                          </span>
-                        )}
-                      </a>
-                    )
-                  })}
-                </nav>
-              ) : null}
-
-              <div mix={sidebarSpacerStyle} />
-
-              {/* Guest + auth footer always mounted: login-redirect morph hydrates
-                  this clientEntry onto leftover nodes; swapping `<a>`/`<div>` for
-                  `<button>` logged `tag button a` / `tag button div` and left a
-                  duplicate account row. Hide with data-collapsed, never unmount. */}
-              <nav
-                data-sidebar-nav=""
-                data-collapsed={authenticated ? 'true' : 'false'}
-                aria-hidden={authenticated ? 'true' : 'false'}
-                mix={sidebarFooterNavStyle}
-                aria-label="Account"
-              >
-                <SidebarNavItem
-                  href={routes.login.index.href()}
-                  icon="Settings"
-                  label={SHELL_COPY.login}
-                />
-              </nav>
-              <SidebarCta collapsed={!isOpen || authenticated} />
-              <div
-                data-collapsed={authenticated ? 'false' : 'true'}
-                aria-hidden={authenticated ? 'false' : 'true'}
-                mix={[
-                  accountWrapStyle,
-                  ref((node) => {
-                    accountRootEl = node as HTMLElement
-                  }),
-                ]}
-              >
-                <div
-                  data-open={accountMenuOpen && !compact && authenticated ? 'true' : 'false'}
-                  mix={[
-                    accountMenuStyle,
-                    ref((node) => {
-                      accountMenuEl = node as HTMLElement
-                      if (!accountMenuOpen || compact || !authenticated) {
-                        accountMenuEl.style.opacity = '0'
-                      }
-                    }),
-                  ]}
-                  role="menu"
-                  aria-label="Account menu"
-                >
-                  {accountMenuBody(userName, userEmail, () => setSettingsModalOpen(true), userProfileImageUrl)}
+            </div>
+            <nav data-sidebar-nav="" mix={sidebarNavStyle}>
+              {buildPrimaryNav(authenticated, activeNav, activeConversationId).map(item => (
+                <SidebarNavItem key={item.label} {...item} />
+              ))}
+            </nav>
+            <nav data-sidebar-nav="" data-lenis-prevent="" aria-label={SHELL_COPY.conversations}
+              inert={compact} data-sidebar-label="" data-collapsed={String(!searchCanOpen)} className="hide-scrollbar sidebar-recents-fade" mix={[sidebarConversationsStyle, ref(observeRecentScroll)]}>
+              <p mix={sidebarSectionLabelStyle}>{SHELL_COPY.conversations}</p>
+              {conversations.map(row => {
+                let label = conversationLabel(row)
+                let active = activeConversationId === row.id && activeNav === 'chat'
+                return <div key={row.id} className="group/row relative shrink-0">
+                  <a href={shellChatHref(row.id)} data-sidebar-item="" aria-current={active ? 'page' : undefined}
+                    aria-label={label} title={label} className="pe-10!"
+                    mix={[sidebarItemStyle, on('dblclick', () => startRename(row.id))]}>
+                    <span data-sidebar-label="" mix={sidebarItemLabelStyle}>{label}</span>
+                  </a>
+                  {editingId === row.id ? <input type="text" defaultValue={row.title ?? ''} maxLength={200}
+                    aria-label="Rename conversation" className="absolute inset-y-0 start-0 end-9"
+                    mix={[sidebarItemRenameInputStyle, ref(node => { renameInputEl = node }),
+                      on('keydown', event => {
+                        if (event.key === 'Escape') { editingId = null; handle.update() }
+                        if (event.key === 'Enter') commitRename(row.id, event.currentTarget.value)
+                      }), on('blur', event => commitRename(row.id, event.currentTarget.value))]} />
+                    : <div className="absolute inset-y-0 end-0 flex items-center pointer-fine:opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 any-pointer-coarse:opacity-100">
+                      <Menu id={'conversation-menu-' + row.id} label={'Actions for ' + label}
+                        triggerContent={<Icon name="DotsHorizontal" size={18} />}
+                        triggerClassName="grid size-9 place-items-center rounded-oai-md hover:bg-oai-bg-tertiary"
+                        items={[{ label: 'Rename', onSelect: () => startRename(row.id) }]} />
+                    </div>}
                 </div>
-                <button
-                  type="button"
-                  data-sidebar-item=""
-                  data-account-trigger=""
-                  tabIndex={authenticated ? 0 : -1}
-                  aria-haspopup={compact || !authenticated ? undefined : 'menu'}
-                  aria-expanded={compact || !authenticated ? undefined : accountMenuOpen}
-                  aria-label={
-                    compact
-                      ? `Expand sidebar (${displayName})`
-                      : `Account menu for ${displayName}`
-                  }
-                  mix={[
-                    accountTriggerStyle,
-                    on('click', () => {
-                      if (!authenticated) return
-                      if (compact) {
-                        isOpen = true
-                        handle.update()
-                        return
-                      }
-                      setAccountMenuOpen(!accountMenuOpen)
-                    }),
-                  ]}
-                >
-                  {accountAvatar(userName, userEmail, userProfileImageUrl)}
-                  <span data-sidebar-label="" mix={accountNameStyle}>
-                    {displayName}
-                  </span>
-                </button>
-              </div>
-            </aside>
-          </div>
-          {searchModalOpen && authenticated ? (
-            <ConversationSearchModal
-              conversations={conversations}
-              onClose={() => setSearchModalOpen(false)}
-            />
-          ) : null}
-          {settingsModalOpen && authenticated ? (
-            <SettingsModal
-                    userRole={userRole as 'admin' | 'user'}
-                    userName={userName}
-                    userEmail={userEmail}
-                    onClose={() => setSettingsModalOpen(false)}
-                  />
-          ) : null}
-        </>
-      )
+              })}
+            </nav>
+            <div mix={sidebarSpacerStyle} />
+            <nav data-sidebar-nav="" data-collapsed={String(authenticated)}
+              mix={sidebarFooterNavStyle} aria-label="Account">
+              <SidebarNavItem href={routes.login.index.href()} icon="Settings" label={SHELL_COPY.login} />
+            </nav>
+            <SidebarCta collapsed={compact || authenticated} />
+            <div data-collapsed={String(!authenticated)} mix={accountWrapStyle}>
+              <form method="post" action={routes.logout.href()} hidden mix={ref(node => { signOutForm = node })} />
+              <Menu id="sidebar-account" label={'Account menu for ' + displayName} placement={compact ? 'end-bottom' : 'above'}
+                panelClassName={mobile ? 'w-[min(280px,calc(100vw-16px))]' : compact ? 'w-[min(280px,calc(100vw-8px))]' : 'w-[min(280px,calc(var(--sidebar-w)-16px))]'}
+                onOpen={trigger => { accountTrigger = trigger }}
+                triggerClassName="relative flex min-h-9 w-full items-center gap-oai-4 rounded-oai-full px-oai-4 text-oai-web-body-sm hover:bg-oai-bg-tertiary aria-expanded:bg-oai-bg-secondary"
+                triggerContent={<>{accountAvatar(userName, userEmail, userProfileImageUrl)}
+                  <span data-sidebar-label="" className="min-w-0 truncate">{displayName}</span></>}
+                headerContent={<>{accountAvatar(userName, userEmail, userProfileImageUrl)}<span>{displayName}</span></>}
+                items={[
+                  { label: SHELL_COPY.profile, href: routes.profile.edit.href(), icon: <Icon name="User" size={20} /> },
+                  { label: SHELL_COPY.settings, icon: <Icon name="Settings" size={20} />, onSelect: () => { settingsOpener = accountTrigger; handle.update() } },
+                  { label: SHELL_COPY.help, icon: <Icon name="CircleQuestion" size={20} />, chevron: true, separatorBefore: true, onSelect: () => { helpOpener = accountTrigger; handle.update() } },
+                  { label: SHELL_COPY.logOut, icon: <Icon name="Logout" size={20} />, onSelect: () => signOutForm?.requestSubmit() },
+                ]} />
+            </div>
+          </aside>
+          <SidebarResize pref={pref} commit={commit} />
+        </div>
+        {searchOpener && authenticated ? <ConversationSearchModal conversations={conversations}
+          opener={searchOpener} onClose={() => { searchOpener = null; handle.update() }} /> : null}
+        {settingsOpener && authenticated ? <SettingsModal userRole={props.userRole === 'admin' ? 'admin' : 'user'}
+          userName={userName} userEmail={userEmail} opener={settingsOpener}
+          onClose={() => { settingsOpener = null; handle.update() }} /> : null}
+        {helpOpener && authenticated ? <Dialog id="keyboard-shortcuts" title="Keyboard shortcuts" opener={helpOpener}
+          onClose={() => { helpOpener = null; handle.update() }}>
+          <ul className="grid gap-oai-4 text-oai-web-body-sm">
+            <li>Enter — send message</li><li>Shift+Enter — new line</li><li>Esc — close dialogs and menus</li>
+            <li>Sidebar resize: ←/→ by 16px; Shift+←/→ by 64px; Home/End to minimum/maximum; Enter to collapse/expand</li>
+          </ul>
+        </Dialog> : null}
+      </>
     }
-  },
-)
+  })
+
+function observeRecentScroll(node: HTMLElement, signal: AbortSignal) {
+  if (typeof ResizeObserver === 'undefined') return
+  let frame = 0
+  const schedule = () => {
+    if (frame) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      const { top, bottom } = scrollFade(node)
+      node.toggleAttribute('data-fade-top', top)
+      node.toggleAttribute('data-fade-bottom', bottom)
+    })
+  }
+  const resize = new ResizeObserver(schedule)
+  const observeChildren = () => {
+    resize.disconnect()
+    resize.observe(node)
+    for (const child of node.children) resize.observe(child)
+    schedule()
+  }
+  const mutations = new MutationObserver(observeChildren)
+  mutations.observe(node, { childList: true })
+  node.addEventListener('scroll', schedule, { passive: true, signal })
+  signal.addEventListener('abort', () => {
+    resize.disconnect()
+    mutations.disconnect()
+    cancelAnimationFrame(frame)
+  }, { once: true })
+  observeChildren()
+}

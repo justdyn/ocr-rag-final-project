@@ -50,12 +50,16 @@ class FakeCSSStyleSheet {
   }
 }
 globals.CSSStyleSheet = FakeCSSStyleSheet
+Object.defineProperty(window, 'matchMedia', { value: () => ({ matches: true }) })
 ;(dom.document as unknown as { adoptedStyleSheets: unknown[] }).adoptedStyleSheets = []
 
 // --- dynamic imports after the shim -----------------------------------------
 let { render } = await import('remix/component/test')
 let { ChatMessageBubble } = await import('./chat-message-bubble.tsx')
+let { SpjOutputHistory } = await import('./spj-output-history.tsx')
 import type { ChatAttachment, ChatMessage } from '../utils/chat-types.ts'
+import { routes } from '../routes.ts'
+import { applyChatSseFrame, type ChatStreamMutableState } from '../utils/chat-stream-client.ts'
 import { messagesFromPersisted } from '../utils/chat-types.ts'
 
 function cssRuleText(): string[] {
@@ -64,10 +68,11 @@ function cssRuleText(): string[] {
   return sheets.flatMap((sheet) => sheet.cssRules.map((rule) => rule.cssText))
 }
 
-/** The css() rule emitted for an element (elements here carry only css() classes). */
+/** The css() rule emitted for an element, alongside any Tailwind utilities. */
 function ruleFor(el: Element | null): string {
   assert.ok(el, 'element exists')
-  let rule = cssRuleText().find((text) => text.includes(el.className))
+  let mixClass = Array.from(el.classList).find(name => name.startsWith('rmxc-'))
+  let rule = cssRuleText().find((text) => mixClass && text.includes(mixClass))
   assert.ok(rule !== undefined, `css() rule found for .${el.className}`)
   return rule
 }
@@ -118,13 +123,33 @@ describe('ChatMessageBubble — user turn', () => {
     })
     let pill = view.$('li')!.firstElementChild
     let pillRule = ruleFor(pill)
-    assert.ok(pillRule.includes('24px'), `pill uses a large radius, got: ${pillRule}`)
-    assert.ok(pillRule.includes('--home-surface'), `pill uses the shell surface token, got: ${pillRule}`)
+    assert.ok(pillRule.includes('--radius-oai-4xl'), `pill uses the large radius token, got: ${pillRule}`)
+    assert.ok(pillRule.includes('--color-oai-bg-tertiary'), `pill uses the shell surface token, got: ${pillRule}`)
     view.cleanup()
   })
 })
 
 describe('ChatMessageBubble — assistant turn', () => {
+  it('keeps the streaming token static with reduced motion and removes it on done', async () => {
+    let message: ChatMessage = { localId: 'stream', role: 'assistant', content: 'Partial answer', sources: [] }
+    let streaming = true
+    let update: () => void = () => {}
+    function Turn(handle: import('remix/component').Handle) {
+      update = () => handle.update()
+      return () => <ChatMessageBubble message={message} streaming={streaming} />
+    }
+    let view = render(<Turn />)
+    let token = view.$('.assistant-response p [data-streaming-token]')
+    assert.ok(token)
+    assert.equal(token.style.opacity, '')
+    assert.equal(view.$('button[aria-label="Copy response"]'), null)
+    streaming = false
+    await view.act(update)
+    assert.equal(view.$('[data-streaming-token]'), null)
+    assert.ok(view.$('button[aria-label="Copy response"]'))
+    view.cleanup()
+  })
+
   it('renders flush prose with no role label and no card', () => {
     let view = renderMessage({
       localId: 'a1',
@@ -145,14 +170,21 @@ describe('ChatMessageBubble — assistant turn', () => {
   })
 
   it('keeps inline citation chips', () => {
-    let view = renderMessage({
+    let message: ChatMessage = {
       localId: 'a1',
       role: 'assistant',
-      content: 'Alpha [1] beta',
-      sources: [baseSource as unknown as ChatMessage['sources'][number]],
-    })
+      content: '',
+      sources: [],
+    }
+    let state: ChatStreamMutableState = {
+      messages: [message], conversationId: null, conversationTitle: null, streamError: null,
+    }
+    applyChatSseFrame('sources', { sources: [baseSource] }, state, 0)
+    applyChatSseFrame('token', { delta: 'Alpha [1] beta' }, state, 0)
+    let view = renderMessage(state.messages[0])
     let chip = Array.from(view.$$('button')).find((b) => b.textContent === '[1]')
     assert.ok(chip, 'citation chip rendered inline')
+    assert.match(view.$('[aria-label="Sources"] button')?.textContent ?? '', /\[1\] Attached file/)
     view.cleanup()
   })
 
@@ -203,6 +235,24 @@ describe('ChatMessageBubble — assistant turn', () => {
 })
 
 describe('ChatMessageBubble — hydrated SPJ outputs', () => {
+  it('links historic Office and PDF versions to their original conversation reviewer', () => {
+    let view = render(<SpjOutputHistory conversationId="chat-1" outputs={[
+      { id: 'old', version: 1, files: [{ kind: 'docx', filename: 'Draft.docx', size: 1, href: '' }, { kind: 'pdf', filename: 'Receipt.pdf', size: 1, href: '' }] },
+      { id: 'new', version: 2, files: [{ kind: 'xlsx', filename: 'Budget.xlsx', size: 1, href: '' }] },
+    ]} />)
+    let summary = view.$('details summary')
+    assert.match(summary?.textContent ?? '', /Versi sebelumnya/)
+    for (let [filename, preview] of [['Budget', 'spj:new:xlsx'], ['Draft', 'spj:old:docx'], ['Receipt', 'spj:old:pdf']]) {
+      let href = view.$(`a[aria-label="Open ${filename}"]`)?.getAttribute('href')
+      assert.ok(href)
+      let url = new URL(href, 'http://localhost')
+      assert.equal(url.pathname, routes.chat.show.href({ conversationId: 'chat-1' }))
+      assert.equal(url.searchParams.get('preview'), preview)
+      assert.equal(url.searchParams.get('view'), 'split')
+    }
+    view.cleanup()
+  })
+
   it('renders three accessible download cards from a persisted assistant message', () => {
     let output = { id: 'out-1', version: 2, files: [
       { kind: 'xlsx' as const, filename: 'SPBY-v2.xlsx', size: 120, href: '' },
@@ -216,9 +266,12 @@ describe('ChatMessageBubble — hydrated SPJ outputs', () => {
     let view = renderMessage(message)
     let links = view.container.querySelectorAll('a[download]')
     assert.equal(links.length, 3)
-    assert.deepEqual(Array.from(links).map((link) => link.textContent?.includes('v2')), [true, true, true])
+    assert.match(view.container.textContent ?? '', /Spreadsheet · XLSX · v2/)
+    assert.ok(view.$('button[aria-label="Open Draft-SPJ-v2"]'))
+    assert.equal(view.$('button[aria-label^="Preview"]'), null)
+    assert.equal(view.container.querySelectorAll('button[aria-label^="Open "]').length, 3)
     for (let filename of ['SPBY-v2.xlsx', 'SPJ-v2.docx', 'Draft-SPJ-v2.pdf']) {
-      assert.ok(Array.from(links).some((link) => link.getAttribute('aria-label') === `Unduh ${filename}`))
+      assert.ok(Array.from(links).some((link) => link.getAttribute('aria-label') === `Download ${filename}`))
     }
     view.cleanup()
   })
@@ -268,6 +321,7 @@ describe('ChatMessageBubble — user attachment thumbs', () => {
     assert.ok(img)
     assert.match(img!.getAttribute('src') ?? '', /\/files\/file-img\/content$/)
     assert.equal(img!.getAttribute('alt'), 'receipt.png')
+    assert.ok(view.$('ul[aria-label="Attached files"] ~ [data-user-bubble]'))
     view.cleanup()
   })
 

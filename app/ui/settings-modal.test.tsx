@@ -37,6 +37,15 @@ for (let key of [
   matches: true,
 })
 
+Object.defineProperties(dom.HTMLElement.prototype, {
+  open: { configurable: true, get(this: HTMLElement) { return this.hasAttribute('open') } },
+  showModal: { configurable: true, value(this: HTMLElement) { this.setAttribute('open', '') } },
+  close: { configurable: true, value(this: HTMLElement) {
+    this.removeAttribute('open')
+    this.dispatchEvent(new dom.Event('close'))
+  } },
+})
+
 class FakeCSSStyleSheet {
   cssRules: { cssText: string }[] = []
   insertRule(rule: string, index = 0): number {
@@ -61,9 +70,10 @@ after(() => {
 
 // --- dynamic imports after the shim -----------------------------------------
 let { render } = await import('remix/component/test')
+let { SearchField } = await import('./primitives/search-field.tsx')
 let { SettingsModal } = await import('./settings-modal.tsx')
 
-function makeProps(overrides: Partial<{ userRole: 'admin' | 'user' }> = {}) {
+function makeProps(overrides: Partial<{ userRole: 'admin' | 'user'; opener: HTMLElement | null }> = {}) {
   return {
     userRole: 'user' as const,
     userName: 'Test User',
@@ -76,7 +86,7 @@ function makeProps(overrides: Partial<{ userRole: 'admin' | 'user' }> = {}) {
 describe('settings-modal component', () => {
   it('defaults to Account pane with read-only email and name input', () => {
     let view = render(<SettingsModal {...makeProps()} />)
-    let root = view.$('div')!
+    let root = view.$('dialog')!
     assert.ok(root)
 
     assert.match(root.textContent ?? '', /Account/)
@@ -103,7 +113,7 @@ describe('settings-modal component', () => {
 
   it('Password pane has current + new password inputs with min length', async () => {
     let view = render(<SettingsModal {...makeProps()} />)
-    let root = view.$('div')!
+    let root = view.$('dialog')!
 
     let pwdTab = [...root.querySelectorAll('button[role="tab"]')].find((b) =>
       (b.textContent ?? '').includes('Password'),
@@ -113,7 +123,7 @@ describe('settings-modal component', () => {
     // Wait for async update tick (pane swap re-renders on queued update)
     await new Promise((r) => setTimeout(r, 50))
 
-    let root2 = view.$('div')!
+    let root2 = view.$('dialog')!
     let pwdInputs = [...root2.querySelectorAll('input[type="password"]')]
     assert.equal(pwdInputs.length, 2)
     assert.equal(pwdInputs[1].getAttribute('minlength'), '8')
@@ -129,7 +139,7 @@ describe('settings-modal component', () => {
 
   it('non-admin has no LLM / API tab', () => {
     let view = render(<SettingsModal {...makeProps({ userRole: 'user' })} />)
-    let root = view.$('div')!
+    let root = view.$('dialog')!
     let tabs = [...root.querySelectorAll('button[role="tab"]')].map((b) => b.textContent ?? '')
     assert.ok(tabs.some((t) => t.includes('Account')))
     assert.ok(tabs.some((t) => t.includes('Password')))
@@ -140,7 +150,7 @@ describe('settings-modal component', () => {
 
   it('admin has LLM / API tab', () => {
     let view = render(<SettingsModal {...makeProps({ userRole: 'admin' })} />)
-    let root = view.$('div')!
+    let root = view.$('dialog')!
     let tabs = [...root.querySelectorAll('button[role="tab"]')].map((b) => b.textContent ?? '')
     assert.ok(tabs.some((t) => t.includes('LLM / API')))
     view.cleanup()
@@ -157,7 +167,7 @@ describe('settings-modal component', () => {
     }
     let view = render(<SettingsModal {...makeProps({ userRole: 'admin' })} />)
     function button(text: string) {
-      let found = [...view.$('div')!.querySelectorAll('button')].find((item) => item.textContent?.trim() === text)
+      let found = [...view.$('dialog')!.querySelectorAll('button')].find((item) => item.textContent?.trim() === text && !item.closest('[hidden]'))
       assert.ok(found, `Missing button: ${text}`)
       return found
     }
@@ -186,87 +196,90 @@ describe('settings-modal component', () => {
       : Response.json({ configured: true, source: 'db', default_model: 'provider/current' })
     let view = render(<SettingsModal {...makeProps({ userRole: 'admin' })} />)
     try {
-      let tab = [...view.$('div')!.querySelectorAll('button[role="tab"]')]
+      let tab = [...view.$('dialog')!.querySelectorAll('button[role="tab"]')]
         .find((item) => item.textContent?.trim() === 'LLM / API')
       assert.ok(tab)
       ;(tab as HTMLButtonElement).click()
       await new Promise((resolve) => setImmediate(resolve))
       assert.equal(view.$('#settings-llm-model')?.getAttribute('value'), 'provider/current')
-      assert.match(view.$('div')?.textContent ?? '', /Enter a model ID/)
+      assert.match(view.$('dialog')?.textContent ?? '', /Enter a model ID/)
     } finally {
       view.cleanup()
       mockFetch = async () => new Response('', { status: 200 })
     }
   })
 
-  it('modal shell and body carry min-height flex rules (adopted CSS)', () => {
+  it('exposes labelled account fields and settings navigation with search', () => {
     let view = render(<SettingsModal {...makeProps()} />)
-    let sheet = (dom.document as unknown as { adoptedStyleSheets: FakeCSSStyleSheet[] })
-      .adoptedStyleSheets
-    let css = sheet.map((s) => s.cssRules.map((r) => r.cssText).join('\n')).join('\n')
-    assert.match(css, /min-height:\s*420px/, 'modal shell minHeight present')
-    assert.match(css, /min-height:\s*360px/, 'modal body minHeight present')
-    assert.match(css, /flex:\s*1 1 auto/, 'modal body flex fill present')
+    let dialog = view.$('dialog')!
+    assert.equal(dialog.getAttribute('aria-labelledby'), 'settings-modal-title')
+    assert.ok(dialog.querySelector('label[for="settings-name"]'))
+    assert.ok(dialog.querySelector('input[type="search"][aria-label="Search settings"]'))
+    assert.ok(dialog.querySelector('[role="tablist"][aria-label="Settings sections"]'))
+    assert.equal(dialog.getAttribute('data-layout'), 'settings')
+    assert.match(dialog.className, /bottom-0/)
+    assert.ok(dialog.className.includes('h-[min(572.5px,85dvh)]'))
+    assert.ok(!dialog.className.includes('md:h-fit'))
+    assert.match(dialog.querySelector('[role="tablist"]')?.className ?? '', /md:flex-col/)
+    let accountTab = dialog.querySelector('#settings-tab-account')!
+    assert.ok(accountTab.querySelector('svg[width="20"]'), 'Account tab has a 20px leading icon')
+    assert.match(dialog.querySelector('#settings-panel-account h3')?.className ?? '', /border-b.*py-oai-6/)
+    assert.match(dialog.querySelector('#settings-email')?.parentElement?.parentElement?.className ?? '', /min-h-\[60px\].*border-b.*border-oai-border-light/)
     view.cleanup()
   })
 
-  it('mobile chrome is inset card not full-bleed (adopted CSS ≤900px)', () => {
-    let view = render(<SettingsModal {...makeProps()} />)
-    let sheet = (dom.document as unknown as { adoptedStyleSheets: FakeCSSStyleSheet[] })
-      .adoptedStyleSheets
-    let css = sheet.map((s) => s.cssRules.map((r) => r.cssText).join('\n')).join('\n')
-    assert.match(css, /@media\s*\(max-width:\s*900px\)/, 'mobile breakpoint present')
-    assert.match(css, /padding:\s*16px/, 'overlay inset padding 16px')
-    assert.match(css, /border-radius:\s*20px/, 'shell radius 20px')
-    assert.match(css, /max-height:\s*min\(85vh,\s*calc\(100%\s*-\s*32px\)\)/, 'shell maxHeight inset')
-    // Full-bleed shell used height:100% + radius 0 — must not remain as the mobile card rule.
-    assert.doesNotMatch(
-      css,
-      /@media\s*\(max-width:\s*900px\)[^{]*\{[^}]*height:\s*100%/,
-      'mobile shell must not be height 100%',
-    )
-    view.cleanup()
+  it('SearchField forwards its name and class, disables input, and clears with its button', async () => {
+    let clears = 0
+    let view = render(<div>
+      <SearchField id="disabled-search" name="query" label="Find records" className="field-slot"
+        value="" disabled onInput={() => {}} onClear={() => {}} />
+      <SearchField label="Find settings" value="password" onInput={() => {}} onClear={() => { clears++ }} />
+    </div>)
+    try {
+      let input = view.$('#disabled-search')!
+      assert.equal(input.getAttribute('aria-label'), 'Find records')
+      assert.equal(input.getAttribute('name'), 'query')
+      assert.ok(input.hasAttribute('disabled'))
+      assert.ok(input.parentElement?.classList.contains('field-slot'))
+      assert.equal(view.container.querySelectorAll('button[aria-label="Clear search"]').length, 1)
+      await view.act(() => (view.$('button[aria-label="Clear search"]') as HTMLElement).click())
+      assert.equal(clears, 1)
+    } finally {
+      view.cleanup()
+    }
   })
 
-  it('renders FormField shell variant fields (data-form-field)', () => {
+  it('filters Settings by label and keyword, keeps admin gated, and activates on Enter', async () => {
     let view = render(<SettingsModal {...makeProps()} />)
-    let root = view.$('div')!
-    let fields = root.querySelectorAll('[data-form-field="shell"]')
-    assert.ok(fields.length >= 2, 'email + name use FormField shell variant')
-    view.cleanup()
-  })
-
-  it('chrome matches Figma 5:1247: no header bar, close in rail, pill search', () => {
-    let view = render(<SettingsModal {...makeProps()} />)
-    let root = view.$('div')!
-
-    // No top header bar; title is sr-only labelling only
-    assert.equal(root.querySelector('header'), null, 'no header element')
-    let title = root.querySelector('#settings-modal-title')
-    assert.ok(title, 'sr-only Settings heading present for aria-labelledby')
-
-    // Close button lives inside the left rail <nav>
-    let closeBtn = [...root.querySelectorAll('button')].find((b) =>
-      (b.getAttribute('aria-label') ?? '').includes('Close settings'),
-    )
-    assert.ok(closeBtn, 'close button present')
-    assert.ok(closeBtn!.closest('nav'), 'close button inside nav rail')
-
-    // Pill search: leading magnifier svg + sr-only label + placeholder
-    let search = root.querySelector('#settings-search') as HTMLInputElement
-    assert.ok(search, 'search input present')
-    assert.equal(search.getAttribute('placeholder'), 'Search settings')
-    let searchHost = search.closest('div')!
-    assert.ok(searchHost.querySelector('svg'), 'leading magnifier icon present')
-    let searchLabel = searchHost.querySelector('label')
-    assert.ok(searchLabel, 'search label present')
-
-    view.cleanup()
+    try {
+      let input = view.$('input[type="search"]') as HTMLInputElement
+      let tabs = () => Array.from(view.$('dialog')!.querySelectorAll('[role="tab"]'), tab => tab.textContent)
+      async function search(value: string) {
+        await view.act(() => {
+          input.value = value
+          input.dispatchEvent(new dom.Event('input', { bubbles: true }))
+        })
+      }
+      await search(' PASS ')
+      assert.deepEqual(tabs(), ['Password'])
+      await view.act(() => input.dispatchEvent(Object.assign(new dom.Event('keydown', { bubbles: true, cancelable: true }), { key: 'Enter' })))
+      assert.equal(view.$('#settings-tab-password')?.getAttribute('aria-selected'), 'true')
+      await search('email')
+      assert.deepEqual(tabs(), ['Account'])
+      await search('provider')
+      assert.deepEqual(tabs(), [])
+      assert.match(view.$('dialog')!.textContent!, /No settings found/)
+      await view.act(() => input.dispatchEvent(Object.assign(new dom.Event('keydown', { bubbles: true, cancelable: true }), { key: 'Escape' })))
+      assert.deepEqual(tabs(), ['Account', 'Password'])
+      assert.equal(input.value, '')
+    } finally {
+      view.cleanup()
+    }
   })
 
   it('has no ChatGPT stub categories', () => {
     let view = render(<SettingsModal {...makeProps({ userRole: 'admin' })} />)
-    let root = view.$('div')!
+    let root = view.$('dialog')!
     let text = root.textContent ?? ''
     assert.doesNotMatch(text, /Billing/)
     assert.doesNotMatch(text, /\bGeneral\b/)
@@ -274,64 +287,32 @@ describe('settings-modal component', () => {
     view.cleanup()
   })
 
-  async function typeSearch(view: ReturnType<typeof render>, query: string) {
-    let root = view.$('div')!
-    let input = root.querySelector('#settings-search') as HTMLInputElement
-    assert.ok(input, 'search input present')
-    input.value = query
-    input.dispatchEvent(new dom.Event('input', { bubbles: true }))
-    // Wait past the 200ms debounce + microtask apply + update tick.
-    await new Promise((r) => setTimeout(r, 350))
-  }
-
-  it('search filters nav to matching items (synonym "api" → LLM) and auto-selects pane', async () => {
-    let view = render(<SettingsModal {...makeProps({ userRole: 'admin' })} />)
-    await typeSearch(view, 'api')
-
-    let root = view.$('div')!
-    let tabs = [...root.querySelectorAll('button[role="tab"]')].map((b) => b.textContent ?? '')
-    assert.deepEqual(
-      tabs.filter((t) => t.trim() !== ''),
-      ['LLM / API'],
-      'only LLM / API tab remains for "api"',
-    )
-    // Active pane filtered out → auto-selected first remaining visible item
-    assert.match(root.textContent ?? '', /API Key/)
-
+  it('keeps the existing Password pane reachable through tabs', async () => {
+    let view = render(<SettingsModal {...makeProps()} />)
+    let tab = [...view.$('dialog')!.querySelectorAll('button[role="tab"]')]
+      .find((button) => button.textContent?.trim() === 'Password')
+    assert.ok(tab)
+    ;(tab as HTMLElement).click()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(view.$('#settings-tab-password')?.getAttribute('aria-selected'), 'true')
+    assert.equal(view.$('#settings-current-password')?.getAttribute('type'), 'password')
     view.cleanup()
   })
 
-  it('search with no visible matches shows empty state (non-admin "api")', async () => {
-    let view = render(<SettingsModal {...makeProps({ userRole: 'user' })} />)
-    await typeSearch(view, 'api')
-
-    let root = view.$('div')!
-    let tabs = [...root.querySelectorAll('button[role="tab"]')]
-    assert.equal(tabs.length, 0, 'no tabs remain')
-    assert.match(root.textContent ?? '', /No matching settings/)
-
-    view.cleanup()
-  })
-
-  it('close cancels the debounce and drops stale search ticks', async () => {
-    let view = render(<SettingsModal {...makeProps({ userRole: 'admin' })} />)
-    let root = view.$('div')!
-    let input = root.querySelector('#settings-search') as HTMLInputElement
-    input.value = 'api'
-    input.dispatchEvent(new dom.Event('input', { bubbles: true }))
-    // Close before the debounce fires — tick must never apply.
-    let closeBtn = [...root.querySelectorAll('button')].find((b) =>
-      (b.getAttribute('aria-label') ?? '').includes('Close settings'),
-    )
-    assert.ok(closeBtn, 'close button present')
-    ;(closeBtn as HTMLElement).click()
-    await new Promise((r) => setTimeout(r, 350))
-
-    let root2 = view.$('div')!
-    let tabs = [...root2.querySelectorAll('button[role="tab"]')].map((b) => b.textContent ?? '')
-    assert.ok(tabs.some((t) => t.includes('Account')), 'filter never applied after close')
-    assert.ok(tabs.some((t) => t.includes('Password')), 'filter never applied after close')
-
-    view.cleanup()
+  it('returns focus to the supplied trigger when Escape closes the settings dialog', async () => {
+    let trigger = dom.document.createElement('button') as HTMLButtonElement
+    let focusReturned = false
+    trigger.focus = () => { focusReturned = true }
+    dom.document.body.append(trigger)
+    let view = render(<SettingsModal {...makeProps({ opener: trigger })} />)
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      view.$('dialog')!.dispatchEvent(new dom.Event('cancel', { cancelable: true }))
+      assert.equal(view.$('dialog')?.hasAttribute('open'), false)
+      assert.equal(focusReturned, true)
+    } finally {
+      view.cleanup()
+      trigger.remove()
+    }
   })
 })

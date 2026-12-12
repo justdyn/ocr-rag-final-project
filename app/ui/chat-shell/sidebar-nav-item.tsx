@@ -1,7 +1,6 @@
 import { navigate, on, type Handle } from 'remix/component'
 
 import {
-  sidebarItemActiveStyle,
   sidebarItemLabelStyle,
   sidebarItemStyle,
 } from '../styles/chat-shell/sidebar-styles.ts'
@@ -21,28 +20,25 @@ export function SidebarNavItem(handle: Handle<ShellNavItem>) {
   return () => {
     let { href, icon, label, active = false, resetChatOnSamePath = false } = handle.props
 
+    function reset(event: MouseEvent) {
+      if (!resetChatOnSamePath || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      event.preventDefault()
+      dispatchNewChat()
+      void navigate(href)
+    }
     return (
       <a
         href={href}
         data-sidebar-item=""
+        aria-current={active ? 'page' : undefined}
         aria-label={label}
         title={label}
         mix={[
           sidebarItemStyle,
-          active ? sidebarItemActiveStyle : undefined,
-          resetChatOnSamePath
-            ? on('click', (event) => {
-                if (typeof window === 'undefined') return
-                // New Chat always soft-navs to `/` (empty landing), even if already there.
-                // to `/` so clientEntry props clear (setup-scope alone is not enough).
-                event.preventDefault()
-                dispatchNewChat()
-                void navigate(href)
-              })
-            : undefined,
+          on<HTMLAnchorElement, 'click'>('click', reset),
         ]}
       >
-        <Icon name={icon} size={18} />
+        <span className="grid shrink-0 place-items-center"><Icon name={icon} size={18} /></span>
         <span data-sidebar-label="" mix={sidebarItemLabelStyle}>
           {label}
         </span>

@@ -1,3 +1,6 @@
+import { Badge } from './primitives/badge.tsx'
+import { Alert } from './primitives/alert.tsx'
+import { fieldStyle } from './primitives/form-controls.tsx'
 import { clientEntry, css, on, ref, type Handle, type SerializableProps, type SerializableValue } from 'remix/component'
 import { animate } from 'framer-motion/dom'
 import { renderSpbyDocuments } from './spby-form.tsx'
@@ -23,7 +26,6 @@ import {
   spjReviewHeaderStyle,
   spjReviewTitleStyle,
   spjReviewActionsStyle,
-  spjReviewConfirmStyle,
   spjReviewDownloadStyle,
   spjReviewTableStyle,
   spjReviewHeaderRowStyle,
@@ -34,7 +36,6 @@ import {
   spjReviewTotalStyle,
   spjReviewTotalValueStyle,
   spjReviewEmptyStyle,
-  spjReviewNoticeStyle,
 } from './styles/spj/spj-review-styles.ts'
 export interface SpjLineItem {
   desc: string
@@ -72,23 +73,8 @@ export interface SpjReviewPanelProps extends SerializableProps {
   outputs?: SpjOutput[]
 }
 const spjPdfPreviewStyle = css({
-  width: '100%', height: 'min(68vh, 700px)', border: '1px solid var(--home-border)',
+  width: '100%', height: 'min(68vh, 700px)', border: '1px solid var(--color-oai-border-light)',
   borderRadius: '12px',
-})
-const spjReviewInputStyle = css({
-  width: '100%',
-  boxSizing: 'border-box',
-  textAlign: 'right',
-  padding: '4px 8px',
-  background: 'transparent',
-  border: '1px solid var(--home-border)',
-  borderRadius: '4px',
-  font: 'inherit',
-  fontSize: '14px',
-  lineHeight: '20px',
-  color: 'var(--home-fg)',
-  fontVariantNumeric: 'tabular-nums',
-  '&:focus': { outline: 'none', borderColor: 'var(--home-fg)', boxShadow: '0 0 0 2px var(--home-surface)' },
 })
 export const SpjReviewPanel = clientEntry(
   import.meta.url,
@@ -315,7 +301,7 @@ export const SpjReviewPanel = clientEntry(
                 <p mix={spjReviewDescStyle}>{line.desc}</p>
                 {isPackage ? <span>Baris {idx + 1}{isIncluded(line) ? '' : ' · Dikecualikan'}</span> : null}
                 {isPackage && documents.length > 1 ? (
-                  <select aria-label={`SPBY untuk baris ${idx + 1}`} value={String(line.spby_index ?? 0)}
+                  <select className={`${fieldStyle} !min-h-9 !w-auto`} aria-label={`SPBY untuk baris ${idx + 1}`} value={String(line.spby_index ?? 0)}
                     disabled={!isEditing || saving || confirming || previewing || uploading || editingSpby !== null}
                     mix={on('change', (event) => updateLine(idx, { spby_index: Number(event.currentTarget.value) }))}>
                     {documents.map((_, index) => <option key={index} value={String(index)}>SPBY {index + 1}</option>)}
@@ -336,9 +322,8 @@ export const SpjReviewPanel = clientEntry(
                     min="0"
                     step="1"
                     value={line.qty}
+                    className={`${fieldStyle} !min-h-9 text-end tabular-nums`}
                     mix={[
-                      spjReviewCellNumberStyle,
-                      spjReviewInputStyle,
                       on('change', (event) => {
                         const val = Math.max(0, parseInt(event.currentTarget.value, 10) || 0)
                         const newLines = [...draft.fields.lines]
@@ -354,9 +339,8 @@ export const SpjReviewPanel = clientEntry(
                     min="0"
                     step="1"
                     value={line.unit_price}
+                    className={`${fieldStyle} !min-h-9 text-end tabular-nums`}
                     mix={[
-                      spjReviewCellNumberStyle,
-                      spjReviewInputStyle,
                       on('change', (event) => {
                         const val = Math.max(0, parseInt(event.currentTarget.value, 10) || 0)
                         const newLines = [...draft.fields.lines]
@@ -415,7 +399,12 @@ export const SpjReviewPanel = clientEntry(
                 duration: 0.26,
                 ease: 'easeOut',
               })
-              handle.signal.addEventListener('abort', () => entrance.stop(), { once: true })
+              const clear = () => {
+                node.style.removeProperty('transform')
+                node.style.removeProperty('opacity')
+              }
+              void entrance.then(clear)
+              handle.signal.addEventListener('abort', () => { entrance.stop(); clear() }, { once: true })
             }),
           ]}
           data-spj-review-panel=""
@@ -427,12 +416,13 @@ export const SpjReviewPanel = clientEntry(
             onConfirm: () => { void handleConfirm() },
             onPreview: () => { void previewPackage(`${exportUrl}?${draft.confirmed ? 'format=pdf' : 'preview=true'}`) },
           })}
-          <SpjOutputHistory outputs={handle.props.outputs ?? []} />
-          {showNotice ? <p role="status" mix={spjReviewNoticeStyle}>{notice ?? SHELL_COPY.spjReviewLowConfidence}</p> : null}
+          {draft.conversation_id ? <SpjOutputHistory outputs={handle.props.outputs ?? []} conversationId={draft.conversation_id} /> : null}
+          {notice ? <Alert tone="error" title={notice} /> : null}
+          {belowThreshold ? <Alert tone="warning" title={SHELL_COPY.spjReviewLowConfidence} /> : null}
           {uploading ? <p role="status">Mengunggah bukti…</p> : null}
-          {isPackage && dirty ? <p role="status">Simpan perubahan untuk melihat pratinjau terbaru.</p> : null}
+          {isPackage && dirty ? <Alert tone="info" title="Simpan perubahan untuk melihat pratinjau terbaru." /> : null}
           {isPackage && !dirty && !previewed && !draft.confirmed && !belowThreshold
-            ? <p role="status">Periksa pratinjau PDF sebelum mengonfirmasi paket.</p> : null}
+            ? <Alert tone="info" title="Periksa pratinjau PDF sebelum mengonfirmasi paket." /> : null}
           {previewUrl ? <iframe title="Pratinjau PDF SPJ" src={previewUrl} mix={spjPdfPreviewStyle} /> : null}
           {isPackage ? <div mix={spjReviewWorkspaceStyle}>
             {renderSpby()}

@@ -84,7 +84,7 @@ describe('authenticated home sidebar SSR chrome', () => {
       }),
     )
     assert.equal(login.status, 303)
-    let cookie = setCookieFromResponse(login)
+    let cookie = setCookieFromResponse(login) + '; tensho_sidebar=w%3D260%3Bc%3D1'
 
     let response = await router.fetch(
       new Request('http://localhost' + routes.home.href(), { headers: { cookie } }),

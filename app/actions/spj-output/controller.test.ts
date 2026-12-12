@@ -52,6 +52,12 @@ describe('SPJ output BFF', () => {
       assert.equal(response.headers.get('Content-Disposition'), 'attachment; filename="Draft-SPJ-v3.pdf"')
       assert.equal(response.headers.get('Content-Length'), '9')
       assert.equal(response.headers.get('Cache-Control'), 'private, no-store')
+      let preview = await router.fetch(new Request(
+        `http://localhost${routes.spjOutput.file.href({ outputId: 'output-3', kind: 'pdf' })}?inline=1`,
+        { headers: { Cookie: await cookieHeader() } },
+      ))
+      assert.equal(preview.headers.get('Content-Disposition'), 'inline; filename="Draft-SPJ-v3.pdf"')
+      assert.equal(await preview.text(), 'pdf-bytes')
     } finally {
       globalThis.fetch = originalFetch
     }

@@ -44,10 +44,10 @@ globals.CSSStyleSheet = FakeCSSStyleSheet
 
 let { render } = await import('remix/component/test')
 let { ChatSidebar } = await import('./chat-sidebar.tsx')
+let { LibraryPanel } = await import('./library-panel.tsx')
 let { CONVERSATION_UPSERT_EVENT, NEW_CHAT_EVENT } = await import('../utils/new-chat.ts')
 let {
   sidebarHeaderActionsStyle,
-  sidebarHomeLinkStyle,
   sidebarStyle,
   iconButtonStyle,
   sidebarConversationsStyle,
@@ -75,6 +75,64 @@ function headerActionOrder(isOpen: boolean) {
 }
 
 describe('sidebar header actions collapsed Search', () => {
+  it('keeps New chat and Library on the same normal nav style and Search ghost-only', () => {
+    window.matchMedia = media => Object.assign(new EventTarget(), {
+      media, matches: false, onchange: null, addListener() {}, removeListener() {},
+    })
+    const view = render(<ChatSidebar authenticated initialOpen />)
+    try {
+      let links = [...view.container.querySelectorAll('[data-sidebar-item]')]
+      let newChat = links.find(link => link.getAttribute('aria-label') === 'New chat')
+      let library = links.find(link => link.getAttribute('aria-label') === 'Library')
+      assert.ok(newChat && library)
+      assert.equal(newChat.className, library.className)
+      let search = view.$('button[aria-label="Search conversations"]')
+      assert.ok(search)
+      assert.doesNotMatch(search!.className, /border-oai-border|outline-oai-border/)
+      assert.match(search!.className, /hover:bg-oai-bg-tertiary/)
+      let account = view.$('#sidebar-account-trigger')
+      assert.equal(account?.getAttribute('aria-haspopup'), 'menu')
+      assert.equal(account?.getAttribute('aria-expanded'), 'false')
+      let menu = view.$('#sidebar-account')
+      assert.equal(menu?.getAttribute('role'), 'menu')
+      assert.equal(menu?.querySelectorAll('[role="menuitem"]').length, 4)
+      assert.equal(menu?.querySelector('[href="/profile/edit"][role="menuitem"]') !== null, true)
+      assert.ok(view.$('form[method="post"][action="/logout"]'))
+      assert.ok([...menu!.querySelectorAll('[role="menuitem"]')].some(item => item.getAttribute('aria-label') === 'Log out'))
+    } finally { view.cleanup() }
+  })
+
+  it('renders the measured library search row and chevron on its direct New action', () => {
+    const view = render(<LibraryPanel initialPage={{ items: [], total: 0, page: 1, limit: 10, has_more: false }} />)
+    try {
+      let search = view.$('#library-search')
+      assert.ok(search)
+      assert.match(search!.className, /rounded-oai-full/)
+      assert.match(search!.parentElement!.className, /h-9/)
+      assert.match(search!.className, /ps-\[39\.8px\]/)
+      assert.match(search!.className, /placeholder:text-oai-text-tertiary/)
+      assert.equal(search?.parentElement?.querySelector('[data-search-field-icon] svg')?.getAttribute('width'), '20')
+      let button = [...view.container.querySelectorAll('button')].find(node => node.textContent?.trim() === 'New')
+      assert.ok(button)
+      assert.match(button!.className, /bg-oai-black-primary/)
+      assert.match(button!.className, /h-9.*w-\[73\.5px\]/)
+      assert.equal(button!.querySelector('svg')?.getAttribute('width'), '16', 'New has the specified chevron')
+      assert.ok(button!.closest('[data-library-search-row]'))
+    } finally { view.cleanup() }
+  })
+  it('keeps the logo mounted and hides it in the collapsed header', () => {
+    window.matchMedia = media => Object.assign(new EventTarget(), {
+      media, matches: false, onchange: null, addListener() {}, removeListener() {},
+    })
+    const view = render(<ChatSidebar authenticated initialOpen={false} />)
+    try {
+      const logo = view.$('[data-sidebar-logo]')
+      assert.ok(logo?.querySelector('svg'))
+      assert.match(ruleFor(logo?.parentElement ?? null), /data-sidebar-logo[^}]*visibility:\s*hidden/)
+    } finally {
+      view.cleanup()
+    }
+  })
   it('keeps older chats in recent history and Search after a new chat streams', async (t) => {
     window.matchMedia = (media) => Object.assign(new EventTarget(), {
       media,
@@ -104,31 +162,23 @@ describe('sidebar header actions collapsed Search', () => {
     assert.match(search?.textContent ?? '', /New conversation.*Older chat/)
   })
 
-  it('actions cluster stacks column when collapsed; Home alone is display none', () => {
+  it('actions cluster stacks column when collapsed', () => {
     function Probe(_handle: { props: Record<string, never> }) {
       return () => (
         <div>
           <div data-actions="" data-collapsed="true" mix={sidebarHeaderActionsStyle} />
-          <a data-home="" data-collapsed="true" mix={sidebarHomeLinkStyle} href="/" />
         </div>
       )
     }
     let view = render(<Probe />)
     let root = view.$('div')!
     let actions = root.querySelector('[data-actions]')
-    let home = root.querySelector('[data-home]')
     let actionsRule = ruleFor(actions)
-    let homeRule = ruleFor(home)
 
     assert.match(
       actionsRule,
       /\[data-collapsed=["']true["']\][^}]*flex-direction:\s*column/,
       'collapsed actions use flex-direction column',
-    )
-    assert.match(
-      homeRule,
-      /\[data-collapsed=["']true["']\][^}]*display:\s*none/,
-      'collapsed Home is display none',
     )
     assert.doesNotMatch(
       actionsRule,

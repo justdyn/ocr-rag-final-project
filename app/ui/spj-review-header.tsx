@@ -1,8 +1,8 @@
-import { on } from 'remix/component'
+import { Button } from './primitives/button.tsx'
 
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
 import {
-  spjReviewActionsStyle, spjReviewConfirmStyle, spjReviewDownloadStyle, spjReviewHeaderStyle, spjReviewTitleStyle,
+  spjReviewActionsStyle, spjReviewDownloadStyle, spjReviewHeaderStyle, spjReviewTitleStyle,
 } from './styles/spj/spj-review-styles.ts'
 
 export type SpjReviewHeaderProps = {
@@ -30,28 +30,20 @@ export function renderSpjReviewHeader(props: SpjReviewHeaderProps) {
     <h1 mix={spjReviewTitleStyle}>Pratinjau paket</h1>
     <div mix={spjReviewActionsStyle}>
       {props.isEditing ? (
-        <button
-          type="button"
+        <Button variant="primary"
           disabled={props.saving || props.confirming || props.previewing || props.uploading || props.editingSpby !== null || (props.isPackage && !props.dirty)}
-          mix={[
-            spjReviewConfirmStyle,
-            on('click', props.onSave),
-          ]}
+          onClick={props.onSave}
         >
           {props.saving ? 'Saving…' : 'Save'}
-        </button>
+        </Button>
       ) : null}
       {!props.confirmed ? (
-        <button
-          type="button"
+        <Button variant="primary"
           disabled={props.confirming || props.saving || props.previewing || props.uploading || props.editingSpby !== null || props.belowThreshold || (props.isPackage && (props.dirty || !props.previewed))}
-          mix={[
-            spjReviewConfirmStyle,
-            on('click', props.onConfirm),
-          ]}
+          onClick={props.onConfirm}
         >
           {props.confirming ? 'Confirming…' : SHELL_COPY.spjReviewConfirm}
-        </button>
+        </Button>
       ) : null}
       <a
         href={props.isPackage ? `${props.exportUrl}?format=pdf` : props.exportUrl}
@@ -66,10 +58,10 @@ export function renderSpjReviewHeader(props: SpjReviewHeaderProps) {
         <a href={`${props.exportUrl}?format=zip`} mix={spjReviewDownloadStyle}>Unduh ZIP</a>
       ) : null}
       {props.isPackage ? (
-        <button type="button" disabled={props.dirty || props.saving || props.confirming || props.previewing || props.uploading || props.editingSpby !== null || props.belowThreshold}
-          mix={[spjReviewDownloadStyle, on('click', props.onPreview)]}>
+        <Button variant="outline" disabled={props.dirty || props.saving || props.confirming || props.previewing || props.uploading || props.editingSpby !== null || props.belowThreshold}
+          onClick={props.onPreview}>
           {props.previewing ? 'Menyiapkan PDF…' : 'Pratinjau PDF'}
-        </button>
+        </Button>
       ) : null}
     </div>
   </div>

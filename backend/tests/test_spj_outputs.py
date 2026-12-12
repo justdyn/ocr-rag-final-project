@@ -113,6 +113,13 @@ def test_generate_versions_download_hydration_and_outside_rag(tmp_path, monkeypa
             assert files["docx"]["filename"] == "SPJ-v1.docx"
             assert files["pdf"]["filename"] == "Draft-SPJ-v1.pdf"
             assert files["pdf"]["href"] == f"/api/spj/outputs/{body['spj_output']['id']}/files/pdf"
+            preview_url = f"/api/files/spj:{body['spj_output']['id']}:docx/preview"
+            preview = await c.get(preview_url)
+            assert preview.status_code == 200, preview.text
+            assert preview.json()["filename"] == "SPJ-v1.docx"
+            sheet_preview = await c.get(f"/api/files/spj:{body['spj_output']['id']}:xlsx/preview")
+            assert sheet_preview.status_code == 200, sheet_preview.text[:300]
+            assert sheet_preview.json()["filename"] == "SPBY-v1.xlsx"
             saved = (await c.get(url)).json()
             assert saved["document_total_computed"] == 34000  # 25000 + 9000: not 999999, not 1
 
@@ -130,6 +137,7 @@ def test_generate_versions_download_hydration_and_outside_rag(tmp_path, monkeypa
                     assert len(got.content) == {f['kind']: f for f in out['spj_output']['files']}[kind]["size"]
             assert (await c.get(f"/api/spj/outputs/{body['spj_output']['id']}/files/exe")).status_code in (404, 422)
             current["id"] = "u2"
+            assert (await c.get(preview_url)).status_code == 404
             assert (await c.get(f"/api/spj/outputs/{body['spj_output']['id']}/files/pdf")).status_code == 404
             assert (await c.post(f"{url}/generate", json=_payload())).status_code == 404
             current["id"] = "u1"

@@ -8,24 +8,27 @@ import { css } from 'remix/component'
 /** User turn row — right-aligns the pill inside the thread column. */
 export const userRowStyle = css({
   display: 'flex',
-  justifyContent: 'flex-end',
+  flexDirection: 'column',
+  alignItems: 'flex-end',
+  gap: 'var(--spacing-oai-4)',
 })
 
 /** User pill — 24px radius reads as a pill single-line and stays calm multi-line. */
 export const userPillStyle = css({
-  maxWidth: '80%',
-  padding: '10px 16px',
-  borderRadius: '24px',
-  background: 'var(--home-surface)',
-  color: 'var(--home-fg)',
+  maxWidth: '70%',
+  padding: 'var(--spacing-oai-6) var(--spacing-oai-8)',
+  borderRadius: 'var(--radius-oai-4xl)',
+  background: 'var(--color-oai-bg-tertiary)',
+  color: 'var(--color-oai-text-primary)',
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
 })
 
 export const userTextStyle = css({
   margin: 0,
-  fontSize: '15px',
-  lineHeight: '24px',
+  fontSize: 'var(--text-oai-web-body)',
+  lineHeight: 'var(--text-oai-web-body--line-height)',
+  letterSpacing: 'var(--text-oai-web-body--letter-spacing)',
 })
 
 /** Assistant turn — full-width row; prose sits directly on the page background. */
@@ -37,23 +40,32 @@ export const assistantRowStyle = css({
 export const assistantProseStyle = css({
   // Markdown blocks own their spacing/whitespace (md* styles below); the
   // container only sets type color/size so user-content escaping stays safe.
-  fontSize: '1rem',
-  lineHeight: 1.6,
-  minHeight: '1.6em',
-  color: 'var(--home-fg)',
+  fontSize: 'var(--text-oai-web-body)',
+  lineHeight: 'var(--text-oai-web-body--line-height)',
+  letterSpacing: 'var(--text-oai-web-body--letter-spacing)',
+  minHeight: 'var(--text-oai-web-body--line-height)',
+  color: 'var(--color-oai-text-primary)',
 })
 
 /** Quiet streaming placeholder. */
 export const assistantPendingStyle = css({
-  color: 'var(--home-subtle)',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 'var(--spacing-oai-4)',
+  color: 'var(--color-oai-text-secondary)',
+  fontSize: 'var(--text-oai-web-body-sm)',
+  lineHeight: 'var(--text-oai-web-body-sm--line-height)',
+  letterSpacing: 'var(--text-oai-web-body-sm--letter-spacing)',
 })
 
-/** Attachment thumbs inside the user pill, above the text (composer tile shape). */
+/** Attachment thumbs above the user pill (composer tile shape). */
 export const userAttachmentRowStyle = css({
   display: 'flex',
   flexWrap: 'wrap',
-  gap: '8px',
-  margin: '0 0 8px',
+  gap: 'var(--spacing-oai-4)',
+  width: 'min(100%, 24rem)',
+  justifyContent: 'flex-end',
+  margin: 0,
   padding: 0,
   listStyle: 'none',
 })
@@ -64,8 +76,8 @@ export const messageThumbStyle = css({
   height: '56px',
   borderRadius: '12px',
   overflow: 'hidden',
-  background: 'var(--home-surface)',
-  border: '1px solid var(--home-border-strong)',
+  background: 'var(--color-oai-bg-tertiary)',
+  border: '1px solid var(--color-oai-border-heavy)',
 })
 
 /** Non-image attachment detail card inside the popover panel (body child). */
@@ -78,8 +90,8 @@ export const messageMetaCardStyle = css({
   display: 'flex',
   flexDirection: 'column',
   gap: '16px',
-  background: 'var(--home-bg)',
-  color: 'var(--home-fg)',
+  background: 'var(--color-oai-bg-primary)',
+  color: 'var(--color-oai-text-primary)',
 })
 
 export const messageMetaRowsStyle = css({
@@ -103,14 +115,14 @@ export const messageMetaLabelStyle = css({
   margin: 0,
   fontSize: '12px',
   lineHeight: '18px',
-  color: 'var(--home-muted)',
+  color: 'var(--color-oai-text-secondary)',
 })
 
 export const messageMetaValueStyle = css({
   margin: 0,
   fontSize: '13px',
   lineHeight: '18px',
-  color: 'var(--home-fg)',
+  color: 'var(--color-oai-text-primary)',
   overflowWrap: 'anywhere',
 })
 
@@ -118,9 +130,9 @@ export const messageMetaValueStyle = css({
 export const messageMetaExcerptStyle = css({
   margin: 0,
   padding: '10px 12px',
-  background: 'var(--home-surface)',
+  background: 'var(--color-oai-bg-tertiary)',
   borderRadius: '8px',
-  border: '1px solid var(--home-border)',
+  border: '1px solid var(--color-oai-border-light)',
   fontFamily: 'inherit',
   fontSize: '12px',
   lineHeight: '18px',
@@ -128,7 +140,7 @@ export const messageMetaExcerptStyle = css({
   overflowWrap: 'anywhere',
   maxHeight: '200px',
   overflowY: 'auto',
-  color: 'var(--home-fg)',
+  color: 'var(--color-oai-text-primary)',
 })
 
 /**
@@ -138,42 +150,44 @@ export const messageMetaExcerptStyle = css({
  */
 
 export const mdParagraphStyle = css({
-  margin: '0 0 0.85em',
+  margin: '0 0 var(--spacing-oai-6)',
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
 })
 
 export const mdHeadingStyle = css({
-  margin: '20px 0 8px',
-  fontSize: '1.2em',
-  lineHeight: 1.3,
-  fontWeight: 650,
+  margin: 'var(--spacing-oai-12) 0 var(--spacing-oai-4)',
+  fontSize: 'var(--text-oai-web-heading-2)',
+  lineHeight: 'var(--text-oai-web-heading-2--line-height)',
+  letterSpacing: 'var(--text-oai-web-heading-2--letter-spacing)',
+  fontWeight: 600,
 })
 
 export const mdSubHeadingStyle = css({
-  margin: '16px 0 6px',
-  fontSize: '1.05em',
-  lineHeight: 1.35,
-  fontWeight: 650,
+  margin: 'var(--spacing-oai-8) 0 var(--spacing-oai-4)',
+  fontSize: 'var(--text-oai-web-heading-3)',
+  lineHeight: 'var(--text-oai-web-heading-3--line-height)',
+  letterSpacing: 'var(--text-oai-web-heading-3--letter-spacing)',
+  fontWeight: 600,
 })
 
 export const mdListStyle = css({
-  margin: '0 0 0.85em',
+  margin: '0 0 var(--spacing-oai-6)',
   paddingInlineStart: '1.5em',
   listStyle: 'revert',
 })
 
 export const mdListItemStyle = css({
-  marginBlock: '0.2em',
+  '& + &': { marginBlockStart: 'var(--spacing-oai-4)' },
   '& > :last-child': { marginBlockEnd: 0 },
 })
 
 export const mdCodeBlockStyle = css({
-  margin: '0 0 0.85em',
+  margin: '0 0 var(--spacing-oai-6)',
   padding: '12px 14px',
-  background: 'var(--home-surface)',
-  border: '1px solid var(--home-border)',
-  borderRadius: '8px',
+  background: 'var(--color-oai-bg-tertiary)',
+  border: '1px solid var(--color-oai-border)',
+  borderRadius: 'var(--radius-oai-xl)',
   overflowX: 'auto',
   fontFamily: 'ui-monospace, monospace',
   fontSize: '13px',
@@ -183,21 +197,21 @@ export const mdCodeBlockStyle = css({
 
 export const mdInlineCodeStyle = css({
   padding: '1px 5px',
-  background: 'var(--home-surface)',
+  background: 'var(--color-oai-bg-tertiary)',
   borderRadius: '4px',
   fontFamily: 'ui-monospace, monospace',
   fontSize: '13px',
 })
 
 export const mdBlockquoteStyle = css({
-  margin: '0 0 0.85em',
+  margin: '0 0 var(--spacing-oai-6)',
   padding: '2px 0 2px 12px',
-  borderInlineStart: '2px solid var(--home-border-strong)',
-  color: 'var(--home-subtle)',
+  borderInlineStart: '2px solid var(--color-oai-border)',
+  color: 'var(--color-oai-text-secondary)',
 })
 
 export const mdTableWrapStyle = css({
-  margin: '0 0 0.85em',
+  margin: '0 0 var(--spacing-oai-6)',
   overflowX: 'auto',
 })
 
@@ -209,15 +223,15 @@ export const mdTableStyle = css({
 })
 
 export const mdThStyle = css({
-  background: 'var(--home-surface)',
-  border: '1px solid var(--home-border-strong)',
+  background: 'var(--color-oai-bg-tertiary)',
+  border: '1px solid var(--color-oai-border)',
   padding: '6px 10px',
   textAlign: 'start',
   fontWeight: 600,
 })
 
 export const mdTdStyle = css({
-  border: '1px solid var(--home-border)',
+  border: '1px solid var(--color-oai-border)',
   padding: '6px 10px',
   textAlign: 'start',
 })
@@ -230,6 +244,6 @@ export const mdLinkStyle = css({
 
 export const mdHrStyle = css({
   border: 'none',
-  borderTop: '1px solid var(--home-border)',
+  borderTop: '1px solid var(--color-oai-border)',
   margin: '16px 0',
 })

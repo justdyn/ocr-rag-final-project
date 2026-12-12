@@ -1,8 +1,9 @@
+import { Button } from './primitives/button.tsx'
+import { TextInput, Textarea } from './primitives/form-controls.tsx'
 import { css, on, ref, type Handle } from 'remix/component'
 
 import { calendarDate, spbyFields } from '../utils/spby-fields.ts'
 import type { SpjDetails } from './spj-package-fields.tsx'
-import { spjReviewConfirmStyle, spjReviewDownloadStyle } from './styles/spj/spj-review-styles.ts'
 
 const spbyEditFields = [...spbyFields, ['mak', 'Kegiatan / Output / MAK']] as const
 
@@ -19,12 +20,6 @@ const formStyle = css({
   gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
   '& label': { display: 'grid', gap: '6px', fontSize: '14px', alignContent: 'start' },
   '& label[data-wide]': { gridColumn: '1 / -1' },
-  '& input, & textarea': {
-    padding: '9px 12px', width: '100%', boxSizing: 'border-box', font: 'inherit',
-    border: '1px solid var(--home-border-strong)', borderRadius: '10px',
-    background: 'var(--home-bg)', color: 'var(--home-fg)',
-  },
-  '& input:focus-visible, & textarea:focus-visible': { outline: '2px solid var(--home-fg)', outlineOffset: '2px' },
 })
 const actionsStyle = css({ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px' })
 
@@ -60,13 +55,13 @@ export function SpbyForm(handle: Handle<Props>) {
           <label key={key} data-wide={key === 'purpose' ? '' : undefined}>
             {label}
             {key === 'purpose' ? (
-              <textarea name={key} rows={2} maxLength={1000} disabled={handle.props.disabled}
+              <Textarea id={`spby-${handle.props.index}-${key}`} name={key} rows={2} maxLength={1000} disabled={handle.props.disabled}
                 defaultValue={values[key] ?? ''} mix={ref((node) => focusField(node, key))} />
             ) : key === 'date' ? (
-              <input name={key} type="date" defaultValue={initialDate} disabled={handle.props.disabled}
+              <TextInput id={`spby-${handle.props.index}-${key}`} name={key} type="date" defaultValue={initialDate} disabled={handle.props.disabled}
                 mix={ref((node) => focusField(node, key))} />
             ) : (
-              <input name={key} maxLength={key === 'recipient_nip' ? 32 : 1000}
+              <TextInput id={`spby-${handle.props.index}-${key}`} name={key} maxLength={key === 'recipient_nip' ? 32 : 1000}
                 defaultValue={values[key] ?? ''} disabled={handle.props.disabled}
                 inputMode={key === 'recipient_nip' ? 'numeric' : undefined}
                 mix={ref((node) => focusField(node, key))} />
@@ -76,11 +71,10 @@ export function SpbyForm(handle: Handle<Props>) {
         )
       })}
       <div mix={actionsStyle}>
-        <button type="submit" disabled={handle.props.disabled} mix={spjReviewConfirmStyle}>
+        <Button type="submit" variant="primary" disabled={handle.props.disabled}>
           {handle.props.disabled ? 'Menyimpan…' : 'Simpan SPBY'}
-        </button>
-        <button type="button" disabled={handle.props.disabled}
-          mix={[spjReviewDownloadStyle, on('click', () => handle.props.cancel())]}>Batal</button>
+        </Button>
+        <Button variant="outline" disabled={handle.props.disabled} onClick={handle.props.cancel}>Batal</Button>
       </div>
     </form>
   )
@@ -93,13 +87,13 @@ const documentsStyle = css({
   '& h3': { fontSize: '15px' },
   '& article': {
     display: 'grid', gap: '16px', padding: '16px',
-    border: '1px solid var(--home-border)', borderRadius: '16px', minWidth: 0,
+    border: '1px solid var(--color-oai-border-light)', borderRadius: '16px', minWidth: 0,
   },
   '& dl': {
     display: 'grid', gap: '12px 20px',
     gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
   },
-  '& dt': { color: 'var(--home-muted)', fontSize: '13px' },
+  '& dt': { color: 'var(--color-oai-text-tertiary)', fontSize: '13px' },
   '& dd': { fontSize: '14px', overflowWrap: 'anywhere' },
   '& > button': { justifySelf: 'start' },
 })
@@ -139,15 +133,13 @@ export function renderSpbyDocuments(props: DocumentsProps) {
             <div mix={actionsStyle}>
               <h3>SPBY {index + 1}</h3>
               {!props.locked && props.editing === null ? (
-                <button type="button" disabled={props.busy}
-                  mix={[spjReviewDownloadStyle, ref((node) => props.restoreFocus(index, node)),
-                    on('click', () => props.edit(index))]}>
+                <Button variant="outline" disabled={props.busy}
+                  mix={ref((node) => props.restoreFocus(index, node))} onClick={() => props.edit(index)}>
                   {missing.length ? 'Lengkapi SPBY' : 'Edit SPBY'}
-                </button>
+                </Button>
               ) : null}
               {!props.locked && props.editing === null && index > 0 && index === props.documents.length - 1 ? (
-                <button type="button" disabled={props.busy}
-                  mix={[spjReviewDownloadStyle, on('click', () => props.remove())]}>Hapus SPBY {index + 1}</button>
+                <Button variant="outline" disabled={props.busy} onClick={() => props.remove()}>Hapus SPBY {index + 1}</Button>
               ) : null}
             </div>
             {missing.length && !props.locked ? (
@@ -165,9 +157,8 @@ export function renderSpbyDocuments(props: DocumentsProps) {
         )
       })}
       {!props.locked && props.editing === null && props.documents.length < 50 ? (
-        <button type="button" disabled={props.busy}
-          mix={[spjReviewDownloadStyle, ref((node) => props.restoreFocus(props.documents.length, node)),
-            on('click', () => props.add())]}>Tambah SPBY</button>
+        <Button variant="outline" disabled={props.busy}
+          mix={ref((node) => props.restoreFocus(props.documents.length, node))} onClick={() => props.add()}>Tambah SPBY</Button>
       ) : null}
     </section>
   )

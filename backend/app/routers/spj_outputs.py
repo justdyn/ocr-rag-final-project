@@ -12,9 +12,8 @@ from starlette.concurrency import run_in_threadpool
 from app.core.database import get_db
 from app.dependencies.auth import CurrentUser
 from app.models.spj_draft import SpjDraft
-from app.models.spj_output import SpjOutput
 from app.routers.spj import _package_evidence, _require_package_fields, update_spj_draft
-from app.services.spj_outputs import KINDS, create_output, filename, resolve_path, serialize_output
+from app.services.spj_outputs import KINDS, create_output, filename, get_output_for_user, resolve_path, serialize_output
 from app.services.spj_package import PackageError, build_package_files
 
 router = APIRouter(tags=["spj"])
@@ -64,8 +63,8 @@ async def download_spj_output(
     current_user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> FileResponse:
-    row = await db.get(SpjOutput, output_id)
-    if row is None or row.owner_id != current_user.id:
+    row = await get_output_for_user(db, output_id, current_user.id)
+    if row is None:
         raise HTTPException(status_code=404, detail="Output not found")
     path = resolve_path(getattr(row, f"{kind}_path"))
     if path is None or not path.is_file():

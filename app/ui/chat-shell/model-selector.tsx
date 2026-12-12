@@ -14,6 +14,7 @@ import {
   modelSelectorWrapStyle,
 } from '../styles/chat-shell/main-styles.ts'
 import { Icon } from '../icons.tsx'
+import { Alert } from '../primitives/alert.tsx'
 
 export type ModelOption = { id: string; name: string }
 
@@ -238,9 +239,7 @@ export function ChatModelSelector(handle: Handle<ChatModelSelectorProps>) {
             })}
             {loading ? <div data-status="">Loading…</div> : null}
             {loadError ? (
-              <div data-status="" role="alert">
-                {loadError}
-              </div>
+              <Alert tone="error" title={loadError} />
             ) : null}
             {!loading && !loadError && items.length === 0 ? (
               <div data-status="">No models found</div>

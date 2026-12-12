@@ -1,3 +1,5 @@
+import { ref } from 'remix/component'
+import { animate, prefersReducedMotion } from '../utils/motion.ts'
 /**
  * mdast → Remix renderer for assistant replies (reusable message body).
  * Security posture: raw HTML (`html`, `definition`, `image`, footnote) nodes
@@ -43,6 +45,7 @@ export type MarkdownRenderProps = {
   keyPrefix: string
   /** Citation sink; omitted → [N] renders as literal text. */
   renderCitation?: (id: number, key: string) => RemixNode
+  streaming?: boolean
 }
 
 export function MarkdownRender(handle: Handle<MarkdownRenderProps>) {
@@ -52,11 +55,30 @@ export function MarkdownRender(handle: Handle<MarkdownRenderProps>) {
   return () => {
     let props = handle.props
     if (previous?.content === props.content && previous.keyPrefix === props.keyPrefix &&
-        previous.renderCitation === props.renderCitation) return rendered
+        previous.renderCitation === props.renderCitation && previous.streaming === props.streaming) return rendered
     previous = { ...props }
-    rendered = <>{renderBlocks(parseMarkdown(props.content).children, props.keyPrefix, props.renderCitation)}</>
+    let blocks = parseMarkdown(props.content).children
+    let token = props.streaming ? <StreamingToken /> : null
+    let inline = blocks.at(-1)?.type === 'paragraph'
+    rendered = <>{renderBlocks(blocks, props.keyPrefix, props.renderCitation, inline ? token : null)}{inline ? null : token}</>
     return rendered
   }
+}
+
+function StreamingToken() {
+  return () => <span data-streaming-token="" aria-hidden="true"
+    className="ms-oai-2 inline-block size-oai-4 rounded-oai-full bg-oai-icon-primary align-middle"
+    mix={ref((element, signal) => {
+      if (prefersReducedMotion()) return
+      let motion = animate(element, { opacity: [1, 0.42, 1] }, { duration: 0.9, ease: 'linear', repeat: 4 })
+      function clear() {
+        motion.cancel()
+        element.style.removeProperty('opacity')
+        signal.removeEventListener('abort', clear)
+      }
+      signal.addEventListener('abort', clear, { once: true })
+      void motion.then(clear, () => {})
+    })} />
 }
 
 type CitationSink = MarkdownRenderProps['renderCitation']
@@ -143,12 +165,13 @@ function renderBlocks(
   nodes: RootContent[],
   keyBase: string,
   renderCitation?: CitationSink,
+  trailing: RemixNode = null,
 ): RemixNode[] {
   return nodes.flatMap((node, index): RemixNode | null => {
     let key = `${keyBase}-b${node.position?.start.offset ?? index}`
     switch (node.type) {
       case 'paragraph':
-        return <p key={key} mix={mdParagraphStyle}>{renderPhrasing(node.children, key, renderCitation)}</p>
+        return <p key={key} mix={mdParagraphStyle}>{renderPhrasing(node.children, key, renderCitation)}{index === nodes.length - 1 ? trailing : null}</p>
       case 'heading': {
         let Tag = `h${node.depth}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
         let style = node.depth <= 2 ? mdHeadingStyle : mdSubHeadingStyle

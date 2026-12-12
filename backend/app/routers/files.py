@@ -5,13 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse as BlobFileResponse
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.dependencies.auth import CurrentUser
+from app.schemas.file_preview import DocumentPreview, WorkbookPreview
 from app.schemas.files import (
     FileFieldsResponse,
     FileListResponse,
@@ -27,8 +29,11 @@ from app.services.files import (
     list_files_for_user_paginated,
     mark_pending_for_reprocess,
 )
+from app.services.file_preview import PreviewError, preview_file
 from app.services.ingestion import process_file_by_id
 from app.services.spj_fields import compute_document_total
+from app.services.spj_outputs import filename as output_filename
+from app.services.spj_outputs import get_output_for_user, resolve_path
 
 router = APIRouter(prefix="/api/files", tags=["files"])
 
@@ -145,6 +150,36 @@ async def get_file_fields(
         fields=fields,
         document_total_computed=total,
     )
+
+
+@router.get("/{file_id}/preview", response_model=WorkbookPreview | DocumentPreview)
+async def get_file_preview(
+    file_id: str,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    response: Response,
+) -> dict:
+    """Return read-only preview JSON for an uploaded or generated Office file."""
+    if file_id.startswith("spj:"):
+        output_id, _, kind = file_id.removeprefix("spj:").rpartition(":")
+        if not output_id or kind not in {"xlsx", "docx"}:
+            raise HTTPException(status_code=404, detail="File not found")
+        output = await get_output_for_user(db, output_id, current_user.id)
+        path = resolve_path(getattr(output, f"{kind}_path")) if output else None
+        filename = output_filename(kind, output.version) if output else ""
+    else:
+        file_row = await get_file_for_user(db, user_id=current_user.id, file_id=file_id)
+        path = Path(file_row.path) if file_row and file_row.path else None
+        filename = file_row.filename if file_row else ""
+    if path is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    await db.rollback()  # Release the read transaction before parsing.
+    try:
+        preview = await run_in_threadpool(preview_file, path, file_id, filename)
+    except PreviewError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    response.headers["Cache-Control"] = "private, no-store"
+    return preview
 
 
 @router.get("/{file_id}/content")

@@ -2,17 +2,11 @@
  * Settings → Password pane (§3.5). Presentational: state + save live in settings-modal host.
  * Saves via routes.settings.password; new password min length 8 enforced client + server.
  */
-import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { FormField } from './form-field.tsx'
-import {
-  settingsModalSectionTitleStyle,
-  settingsModalSectionStyle,
-  settingsModalAlertErrorStyle,
-  settingsModalAlertSuccessStyle,
-  settingsModalButtonStyle,
-} from './styles/chat-shell/sidebar-styles.ts'
+import { SettingsField } from './settings-field.tsx'
+import { Alert } from './primitives/alert.tsx'
+import { Button } from './primitives/button.tsx'
 
 export interface PasswordPaneProps {
   current: string
@@ -31,50 +25,39 @@ export function PasswordPane(handle: Handle<PasswordPaneProps>) {
       handle.props
     return (
       <div>
-        <h3 mix={settingsModalSectionTitleStyle}>Password</h3>
-        <div mix={settingsModalSectionStyle}>
-          <FormField
+        <h3 className="border-b border-oai-border-light py-oai-6 text-lg leading-7 font-medium">Password</h3>
+        <div className="grid gap-0">
+          <SettingsField
             id="settings-current-password"
             name="current_password"
             label="Current password"
             type="password"
-            variant="shell"
-            layout="row"
             autocomplete="current-password"
             value={current}
             placeholder="Enter current password"
             disabled={saving}
             onInput={onCurrentInput}
           />
-          <FormField
+          <SettingsField
             id="settings-new-password"
             name="new_password"
             label="New password"
             type="password"
-            variant="shell"
-            layout="row"
             autocomplete="new-password"
             value={next}
             placeholder="Enter new password (min 8 characters)"
             minLength={8}
             disabled={saving}
             onInput={onNextInput}
-            hint={<span>Minimum 8 characters</span>}
+            hint="Minimum 8 characters"
           />
-          {error && (
-            <div role="alert" mix={settingsModalAlertErrorStyle}>
-              {error}
-            </div>
-          )}
-          {success && <div mix={settingsModalAlertSuccessStyle}>{success}</div>}
-          <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
-            <button
-              type="button"
-              mix={[settingsModalButtonStyle, on('click', onSave)]}
-              disabled={saving}
+          {error && <Alert tone="error" title={error} />}
+          {success && <Alert tone="success" title={success} />}
+          <div className="flex flex-wrap gap-oai-4">
+            <Button variant="primary" onClick={onSave} loading={saving}
             >
               {saving ? 'Updating...' : 'Update'}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

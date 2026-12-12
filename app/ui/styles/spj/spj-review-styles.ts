@@ -4,14 +4,14 @@ import { css } from 'remix/component'
 
 export const spjReviewRootStyle = css({
   padding: 'clamp(12px, 2.5vw, 28px)',
-  background: 'var(--home-bg)',
+  background: 'var(--color-oai-bg-primary)',
   display: 'flex',
   flexDirection: 'column',
   gap: '28px',
   width: '100%',
   boxSizing: 'border-box',
-  color: 'var(--home-fg)',
-  fontFamily: 'Inter, "Segoe UI", system-ui, sans-serif',
+  color: 'var(--color-oai-text-primary)',
+  fontFamily: 'var(--font-sans)',
 })
 
 export const spjReviewHeaderStyle = css({
@@ -21,7 +21,7 @@ export const spjReviewHeaderStyle = css({
   flexWrap: 'wrap',
   gap: '12px',
   paddingBottom: '12px',
-  borderBottom: '1px solid var(--home-border)',
+  borderBottom: '1px solid var(--color-oai-border-light)',
 })
 
 export const spjReviewTitleStyle = css({
@@ -30,7 +30,7 @@ export const spjReviewTitleStyle = css({
   fontWeight: 600,
   lineHeight: '28px',
   letterSpacing: '-0.27px',
-  color: 'var(--home-fg)',
+  color: 'var(--color-oai-text-primary)',
 })
 
 export const spjReviewActionsStyle = css({
@@ -40,35 +40,15 @@ export const spjReviewActionsStyle = css({
   gap: '8px',
 })
 
-export const spjReviewConfirmStyle = css({
-  appearance: 'none',
-  border: 0,
-  margin: 0,
-  minHeight: '36px',
-  padding: '8px 16px',
-  borderRadius: '9999px',
-  background: 'var(--home-fg)',
-  color: 'var(--home-bg)',
-  font: 'inherit',
-  fontSize: '14px',
-  fontWeight: 600,
-  lineHeight: '20px',
-  cursor: 'pointer',
-  transition: 'opacity 150ms var(--home-ease-out), transform 120ms var(--home-ease-out)',
-  '&:hover:not(:disabled), &:focus-visible:not(:disabled)': { opacity: 0.88, outline: 'none' },
-  '&:active:not(:disabled)': { transform: 'scale(0.98)' },
-  '&:disabled': { opacity: 0.5, cursor: 'not-allowed' },
-})
-
 export const spjReviewDownloadStyle = css({
   appearance: 'none',
   margin: 0,
   minHeight: '36px',
   padding: '8px 16px',
   borderRadius: '9999px',
-  border: '1px solid var(--home-border-strong)',
-  background: 'var(--home-bg)',
-  color: 'var(--home-fg)',
+  border: '1px solid var(--color-oai-border-heavy)',
+  background: 'var(--color-oai-bg-primary)',
+  color: 'var(--color-oai-text-primary)',
   font: 'inherit',
   fontSize: '14px',
   lineHeight: '20px',
@@ -78,17 +58,18 @@ export const spjReviewDownloadStyle = css({
   alignItems: 'center',
   justifyContent: 'center',
   transition:
-    'background-color 150ms var(--home-ease-out), transform 120ms var(--home-ease-out), opacity 120ms var(--home-ease-out)',
-  '&:hover:not(:disabled), &:focus-visible:not(:disabled)': { background: 'var(--home-surface)', outline: 'none' },
+    'background-color 150ms var(--ease-oai-enter), transform 120ms var(--ease-oai-enter), opacity 120ms var(--ease-oai-enter)',
+  '&:hover:not(:disabled), &:focus-visible:not(:disabled)': { background: 'var(--color-oai-bg-tertiary)' },
+  '&:focus-visible': { outline: '2px solid var(--color-oai-accent-blue)', outlineOffset: '2px' },
   '&:active:not(:disabled)': { transform: 'scale(0.98)' },
-  '&:disabled, &[data-disabled="true"]': { opacity: 0.4, cursor: 'not-allowed', color: 'var(--home-subtle)', pointerEvents: 'none' },
+  '&:disabled, &[data-disabled="true"]': { opacity: 0.4, cursor: 'not-allowed', color: 'var(--color-oai-text-secondary)', pointerEvents: 'none' },
 })
 
 export const spjReviewTableStyle = css({
   display: 'flex',
   flexDirection: 'column',
   width: '100%',
-  border: '1px solid var(--home-border)',
+  border: '1px solid var(--color-oai-border-light)',
   borderRadius: '10px',
   overflowX: 'auto',
   background: '#fff',
@@ -103,9 +84,9 @@ export const spjReviewHeaderRowStyle = css({
   padding: '10px 12px',
   fontSize: '13px',
   fontWeight: 500,
-  color: 'var(--home-muted)',
-  background: 'var(--home-surface)',
-  borderBottom: '1px solid var(--home-border)',
+  color: 'var(--color-oai-text-tertiary)',
+  background: 'var(--color-oai-bg-tertiary)',
+  borderBottom: '1px solid var(--color-oai-border-light)',
 })
 
 export const spjReviewRowStyle = css({
@@ -115,11 +96,11 @@ export const spjReviewRowStyle = css({
   gap: '12px',
   alignItems: 'center',
   padding: '12px 12px',
-  borderBottom: '1px solid var(--home-border)',
+  borderBottom: '1px solid var(--color-oai-border-light)',
   borderRadius: 0,
-  transition: 'background-color 120ms var(--home-ease-out)',
+  transition: 'background-color 120ms var(--ease-oai-enter)',
   '&:last-child': { borderBottom: 0 },
-  '&:hover': { background: 'var(--home-surface)' },
+  '&:hover': { background: 'var(--color-oai-bg-tertiary)' },
 })
 
 export const spjReviewCellDescStyle = css({
@@ -134,7 +115,7 @@ export const spjReviewDescStyle = css({
   margin: 0,
   fontSize: '14px',
   lineHeight: '20px',
-  color: 'var(--home-fg)',
+  color: 'var(--color-oai-text-primary)',
   overflowWrap: 'anywhere',
 })
 
@@ -142,7 +123,7 @@ export const spjReviewCellNumberStyle = css({
   margin: 0,
   fontSize: '14px',
   lineHeight: '20px',
-  color: 'var(--home-fg)',
+  color: 'var(--color-oai-text-primary)',
   fontVariantNumeric: 'tabular-nums',
   textAlign: 'right',
   whiteSpace: 'nowrap',
@@ -157,9 +138,9 @@ export const spjReviewTotalStyle = css({
   fontSize: '15px',
   fontWeight: 600,
   lineHeight: '22px',
-  color: 'var(--home-fg)',
-  background: 'var(--home-surface)',
-  borderTop: '1px solid var(--home-border)',
+  color: 'var(--color-oai-text-primary)',
+  background: 'var(--color-oai-bg-tertiary)',
+  borderTop: '1px solid var(--color-oai-border-light)',
 })
 
 export const spjReviewTotalValueStyle = css({
@@ -171,20 +152,8 @@ export const spjReviewEmptyStyle = css({
   textAlign: 'center',
   fontSize: '14px',
   lineHeight: '20px',
-  color: 'var(--home-muted)',
+  color: 'var(--color-oai-text-tertiary)',
 })
-
-export const spjReviewNoticeStyle = css({
-  margin: 0,
-  padding: '10px 12px',
-  borderRadius: '10px',
-  border: '1px solid var(--home-border-strong)',
-  background: 'var(--home-surface)',
-  fontSize: '14px',
-  lineHeight: '20px',
-  color: 'var(--home-fg)',
-})
-
 
 export const spjReviewWorkspaceStyle = css({
   display: 'grid',

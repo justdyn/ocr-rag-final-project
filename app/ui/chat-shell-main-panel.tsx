@@ -16,10 +16,8 @@ import {
 } from '../utils/chat-scroll.ts'
 import {
   animate,
-  animateGeneratingDots,
   animateScrollBottom,
   animateScrollFab,
-  prefersReducedMotion,
 } from '../utils/motion.ts'
 import {
   cloneInitialMessages,
@@ -39,11 +37,14 @@ import {
   NEW_CHAT_EVENT,
 } from '../utils/new-chat.ts'
 import { takePendingChatKnowledge } from '../utils/library-attach.ts'
+import { paintGeneratingIndicator, updateDockDepth } from './chat-shell/dock-depth.ts'
+import { createReviewerState } from './file-reviewer/reviewer-state.ts'
 
 export interface ChatShellMainPanelProps extends SerializableProps {
   authenticated?: boolean
   activeKnowledgeId?: string | null
   activeKnowledgeName?: string | null
+  reviewerWidth?: number
   initialConversationId?: string | null
   initialConversationTitle?: string | null
   initialMessages?: ChatMessage[]
@@ -93,6 +94,7 @@ export const ChatShellMainPanel = clientEntry(
     let boundScrollNode: HTMLElement | null = null
     let lastScrollTop: number | null = null
     let dockDepthAnimation: ReturnType<typeof animate> | undefined
+    const reviewer = createReviewerState(handle, () => messages, () => conversationId)
 
     let followScroll = createFollowScrollScheduler({
       getEl: () => listEl,
@@ -135,27 +137,12 @@ export const ChatShellMainPanel = clientEntry(
       })
     }
 
-    function updateDockDepth(node: HTMLElement, scrolled: boolean) {
-      let property = '--chat-dock-depth'
-      let from = parseFloat(node.style.getPropertyValue(property)) || 0
-      let to = Number(scrolled)
-      dockDepthAnimation?.stop()
-      if (from === to) return
-      if (prefersReducedMotion()) {
-        node.style.setProperty(property, String(to))
-        return
-      }
-      dockDepthAnimation = animate(from, to, {
-        duration: 0.16,
-        ease: 'easeOut',
-        onUpdate: (value) => node.style.setProperty(property, String(value)),
-      })
-    }
-
     function onListScroll() {
       if (!listEl) return
       let top = listEl.scrollTop
-      if ((top > 1) !== ((lastScrollTop ?? 0) > 1)) updateDockDepth(listEl, top > 1)
+      if ((top > 1) !== ((lastScrollTop ?? 0) > 1)) {
+        dockDepthAnimation = updateDockDepth(listEl, top > 1, dockDepthAnimation)
+      }
       // Our follow tween fires scroll events too, and lands short of the bottom
       // when content grew mid-tween — skip ours, always honor user scroll-up.
       let evaluate = shouldEvaluateScroll({
@@ -193,15 +180,11 @@ export const ChatShellMainPanel = clientEntry(
     }
 
     function syncGeneratingIndicator(active: boolean) {
-      handle.queueTask(() => {
-        if (generatingEl) {
-          generatingEl.dataset.visible = active ? 'true' : 'false'
-        }
-        animateGeneratingDots(generatingDots, active)
-      })
+      handle.queueTask(() => paintGeneratingIndicator(generatingEl, generatingDots, active))
     }
 
     function applyServerScope(props: ChatShellMainPanelProps) {
+      reviewer.reset()
       spjDraft = null
       spjDraftOpener = null
       abortController?.abort()
@@ -217,12 +200,14 @@ export const ChatShellMainPanel = clientEntry(
       appliedFromPropsKey = chatShellScopeKey(knowledgeId, conversationId)
       composerReset += 1
       shouldAutoFollow = true
-      syncScrollFab(false)
+      // Runs inside render on a scope change: no handle.update() here.
+      if (showScrollFab) { showScrollFab = false; handle.queueTask(() => { if (scrollFabEl) animateScrollFab(scrollFabEl, false) }) }
       syncGeneratingIndicator(false)
       if (messages.length > 0) requestFollowScroll()
     }
 
     function resetToNewChat() {
+      reviewer.reset()
       spjDraft = null
       spjDraftOpener = null
       abortController?.abort()
@@ -251,11 +236,7 @@ export const ChatShellMainPanel = clientEntry(
       knowledgeName = name
       showScopePrompt = false
       handle.update()
-      window.history.replaceState(
-        null,
-        '',
-        conversationId ? shellChatHref(conversationId) : routes.home.href(),
-      )
+      if (location.pathname !== (conversationId ? shellChatHref(conversationId) : routes.home.href())) window.history.replaceState(null, '', conversationId ? shellChatHref(conversationId) : routes.home.href())
     }
 
     function onSpjDraftOpen(draft: SpjDraftSerializable, opener: HTMLButtonElement) {
@@ -375,11 +356,7 @@ export const ChatShellMainPanel = clientEntry(
             streamError = state.streamError
             maybeUpsertConversation()
             if (state.conversationId) {
-              window.history.replaceState(
-                null,
-                '',
-                shellChatHref(state.conversationId),
-              )
+              if (location.pathname !== shellChatHref(state.conversationId)) window.history.replaceState(null, '', shellChatHref(state.conversationId))
             }
             handle.update()
             requestFollowScroll()
@@ -390,7 +367,7 @@ export const ChatShellMainPanel = clientEntry(
         streamError = state.streamError
         maybeUpsertConversation()
         if (conversationId) {
-          window.history.replaceState(null, '', shellChatHref(conversationId))
+          if (location.pathname !== shellChatHref(conversationId)) window.history.replaceState(null, '', shellChatHref(conversationId))
         }
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') {
@@ -430,6 +407,8 @@ export const ChatShellMainPanel = clientEntry(
         onDotRef: (index, el) => { if (el) generatingDots[index] = el },
         homeGreeting: handle.props.homeGreeting,
         spjDraft, spjDraftOpener, onSpjDraftOpen, onSpjDraftClose, onSpjGenerated,
+        reviewerWidth: handle.props.reviewerWidth,
+        ...reviewer.props,
       })
     }
   },

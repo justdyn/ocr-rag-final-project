@@ -3,7 +3,7 @@
  * Mobile: sidebar-open toggle + title share one flex row (no FAB collision).
  */
 import { animate } from 'framer-motion/dom'
-import { navigate, on, type Handle } from 'remix/component'
+import { navigate, type Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
@@ -21,6 +21,7 @@ import {
   secondaryPillStyle,
 } from '../styles/chat-shell/main-styles.ts'
 import { Icon, type IconName } from '../icons.tsx'
+import { IconButton, IconLink } from '../primitives/button.tsx'
 
 export type ShellMainHeaderProps = {
   authenticated?: boolean
@@ -46,7 +47,7 @@ export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
       trailingActionIcon = null,
     } = handle.props
     let title = (authenticated && pageTitle?.trim()) || SHELL_COPY.modelName
-    let glass = glassChrome ? 'true' : undefined
+    let glass = glassChrome ? 'true' as const : undefined
     let trailingHref = trailingActionHref?.trim() || ''
     let trailingLabel = trailingActionLabel?.trim() || ''
     let trailingIcon = trailingActionIcon
@@ -56,19 +57,14 @@ export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
     return (
       <header mix={mainHeaderStyle} data-glass={glass}>
         <div mix={headerLeadingStyle}>
-          <button
-            type="button"
+          <IconButton
+            variant="ghost"
             aria-label="Open sidebar"
             data-glass={glass}
-            mix={[
-              headerSidebarOpenStyle,
-              on('click', () => {
-                dispatchSidebarOpen()
-              }),
-            ]}
-          >
-            <Icon name="SidebarOpenLeft" size={20} />
-          </button>
+            mix={headerSidebarOpenStyle}
+            onClick={dispatchSidebarOpen}
+            icon={<Icon name="Sidebar" size={24} />}
+          />
           <span hidden={hideTitle} mix={modelSelectorStyle} aria-label="Page title" title={hideTitle ? undefined : title} data-glass={glass}>
             <span mix={modelNameStyle}>{hideTitle ? null : title}</span>
           </span>
@@ -84,29 +80,29 @@ export function ShellMainHeader(handle: Handle<ShellMainHeaderProps>) {
           </div>
         ) : showTrailing ? (
           <div mix={headerActionsStyle}>
-            <a href={trailingHref} aria-label={trailingLabel} mix={[
-              headerTrailingPillStyle,
-              trailingIcon === 'X' && on('click', async (event) => {
+            {trailingIcon ? <IconLink href={trailingHref} label={trailingLabel}
+              icon={<Icon name={trailingIcon} size={18} />}
+              onClick={trailingIcon === 'X' ? async (event) => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                 event.preventDefault()
                 if (closing) return
                 closing = true
-                const panel = event.currentTarget.closest('header')?.parentElement?.querySelector<HTMLElement>('[data-spj-review-panel]')
+                const panel = (event.currentTarget as HTMLElement).closest('header')?.parentElement?.querySelector<HTMLElement>('[data-spj-review-panel]')
                 try {
                   if (panel && !prefersReducedMotion()) {
-                    await animate(panel, { y: 36, opacity: 0 }, { duration: 0.18, ease: 'easeIn' })
+                    try {
+                      await animate(panel, { transform: 'translateY(36px)', opacity: 0 }, { duration: 0.18, ease: 'easeOut' })
+                    } finally {
+                      panel.style.removeProperty('transform')
+                      panel.style.removeProperty('opacity')
+                    }
                   }
                 } finally {
                   if (!handle.signal.aborted) navigate(trailingHref)
                   closing = false
                 }
-              }),
-            ]}>
-              {trailingIcon ? (
-                <Icon name={trailingIcon} size={14} />
-              ) : null}
-              {trailingIcon === 'X' ? null : trailingLabel}
-            </a>
+              } : undefined} /> :
+              <a href={trailingHref} mix={headerTrailingPillStyle}>{trailingLabel}</a>}
           </div>
         ) : null}
       </header>

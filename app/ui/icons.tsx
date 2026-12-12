@@ -24,7 +24,20 @@
  */
 import { css, type Handle } from 'remix/component'
 
+const sidebarGlyph = (
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2.75" y="4.11" width="18.5" height="15.78" rx="4.25" />
+      <path d="M8.75 4.11v15.78" />
+    </g>
+  )
+
 const glyphs = {
+  Minus: <path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />,
+  DotsVertical: <path d="M12 5v.01M12 12v.01M12 19v.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />,
+  PictureInPicture: <><path d="M5 4.85h14a1.15 1.15 0 0 1 1.15 1.15v12A1.15 1.15 0 0 1 19 19.15H5A1.15 1.15 0 0 1 3.85 18V6A1.15 1.15 0 0 1 5 4.85Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13 12h5.5v5H13z" fill="none" stroke="currentColor" stroke-width="1.7"/></>,
+  ExitFullView: <path d="M9 4v5H4M15 20v-5h5M4 4l6 6m10 10-6-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />,
+  Spreadsheet: <path d="M5 3.85h14A1.15 1.15 0 0 1 20.15 5v14A1.15 1.15 0 0 1 19 20.15H5A1.15 1.15 0 0 1 3.85 19V5A1.15 1.15 0 0 1 5 3.85ZM4 9h16M4 15h16M9 4v16m6-16v16" fill="none" stroke="currentColor" stroke-width="1.5"/>,
+  DownloadTray: <><path d="M12 3v11m0 0 4-4m-4 4-4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></>,
   ArrowDown: (
     <path
       fill-rule="evenodd"
@@ -148,19 +161,9 @@ const glyphs = {
       />
     </>
   ),
-  SidebarCollapseLeft: (
-    <>
-      <path d="M19 6a1 1 0 0 0-1-1h-8v14h8a1 1 0 0 0 1-1V6ZM5 18a1 1 0 0 0 1 1h2V5H6a1 1 0 0 0-1 1v12Zm16 0a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12Z" />
-      <path d="M14.37 9.225a1 1 0 0 1 1.405 1.406l-.068.076L14.414 12l1.293 1.293.068.076a1 1 0 0 1-1.406 1.406l-.076-.068-2-2a1 1 0 0 1 0-1.414l2-2 .076-.068Z" />
-    </>
-  ),
-  SidebarOpenLeft: (
-    <path
-      fill-rule="evenodd"
-      clip-rule="evenodd"
-      d="M10 5V19H18C18.5523 19 19 18.5523 19 18V6C19 5.44772 18.5523 5 18 5H10ZM3 6C3 4.34315 4.34315 3 6 3H18C19.6569 3 21 4.34315 21 6V18C21 19.6569 19.6569 21 18 21H6C4.34315 21 3 19.6569 3 18V6Z"
-    />
-  ),
+  Sidebar: sidebarGlyph,
+  SidebarCollapseLeft: sidebarGlyph,
+  SidebarOpenLeft: sidebarGlyph,
   Sparkles: (
     <>
       <path
@@ -209,5 +212,35 @@ export function Icon(handle: Handle<{ name: IconName; size?: number }>) {
         {glyphs[name]}
       </svg>,
     ]
+  }
+}
+
+// Original outline glyphs for the primitive library.
+const primitiveGlyphs = {
+  Copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 5a1 1 0 0 0-1-1H6a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1" /></>,
+  Download: <path d="M12 4v12m-4-4 4 4 4-4M5 18v2h14v-2" />,
+  ChevronDown: <path d="m6 9 6 6 6-6" />,
+  ChevronRight: <path d="m9 6 6 6-6 6" />,
+  Check: <path d="m5 12 4 4L19 6" />,
+  X: <path d="m6 6 12 12M18 6 6 18" />,
+  Plus: <path d="M12 5v14M5 12h14" />,
+  Info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5m0-8h.01" /></>,
+  CircleCheck: <><circle cx="12" cy="12" r="8.5" /><path d="m8 12 2.5 2.5L16 9" /></>,
+  Warning: <path d="M11.1 4.5a1 1 0 0 1 1.8 0l8 14a1 1 0 0 1-.9 1.5H4a1 1 0 0 1-.9-1.5zm.9 5v4m0 3h.01" />,
+  CircleExclamation: <><circle cx="12" cy="12" r="8.5" /><path d="M12 8v5m0 3h.01" /></>,
+  FileDocument: <path d="M7 3.5h6l5 5V19a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V5a1.5 1.5 0 0 1 1-1.5ZM13 4v5h4.5M9 12h6m-6 4h4" />,
+  FileSpreadsheet: <path d="M6 4.5h12v15H6zm0 5h12m-12 5h12m-8-5v10m4-10v10" />,
+  FilePdf: <path d="M6 4h8l4 4v12H6zm8 .5v4h3.5M9 16l3-5 3 5m-5-1.5h4" />,
+}
+
+export type PrimitiveIconName = keyof typeof primitiveGlyphs
+
+export function PrimitiveIcon(handle: Handle<{ name: PrimitiveIconName; size?: number }>) {
+  return () => {
+    let { name, size = 20 } = handle.props
+    return <svg aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      {primitiveGlyphs[name]}
+    </svg>
   }
 }

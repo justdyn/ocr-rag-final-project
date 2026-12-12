@@ -194,6 +194,21 @@ describe('SpjDraftStepper', () => {
     })
   }
 
+  it('marks completed, current and upcoming steps; only completed steps are focusable buttons', async () => {
+    let view = render(<SpjDraftStepper draft={makeDraft()} opener={null} onClose={() => {}} onGenerated={() => {}} />)
+    let states = () => Array.from(view.container.querySelectorAll('nav li')).map((li) => li.getAttribute('data-state'))
+    assert.deepEqual(states(), ['current', 'upcoming', 'upcoming', 'upcoming'])
+    assert.equal(view.container.querySelectorAll('nav button').length, 0)
+    await press(view, 'Lanjut')
+    assert.deepEqual(states(), ['completed', 'current', 'upcoming', 'upcoming'])
+    assert.equal(view.container.querySelectorAll('nav [aria-current="step"]').length, 1)
+    assert.equal(view.container.querySelectorAll('nav button').length, 1)
+    view.container.querySelector<HTMLButtonElement>('nav button')!.click()
+    await tick()
+    assert.deepEqual(states(), ['current', 'upcoming', 'upcoming', 'upcoming'])
+    view.cleanup()
+  })
+
   it('validates each step and keeps extracted line count locked', async () => {
     let view = render(<SpjDraftStepper draft={makeDraft({ fields: { ...makeDraft().fields, activity: '' } })}
       opener={null} onClose={() => {}} onGenerated={() => {}} />)

@@ -4,7 +4,8 @@
 import type { Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
-import { AuthShell, authSubmitClassName } from '../../ui/auth-shell.tsx'
+import { AuthShell } from '../../ui/auth-shell.tsx'
+import { Button, focusOutline } from '../../ui/primitives/button.tsx'
 import { Document } from '../../ui/document.tsx'
 import { FormField } from '../../ui/form-field.tsx'
 import { Onboarding } from './onboarding.tsx'
@@ -34,14 +35,14 @@ export function LoginPage(handle: Handle<LoginPageProps>) {
               No account?{' '}
               <a
                 href={routes.register.index.href()}
-                className="font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
+                className={`font-semibold text-oai-text-primary underline-offset-2 hover:underline ${focusOutline}`}
               >
                 Create one
               </a>
             </>
           }
         >
-          <form method="post" action={action} className="flex flex-col gap-4">
+          <form method="post" action={action} className="grid gap-oai-8">
             {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
             <FormField
               id="email"
@@ -58,9 +59,9 @@ export function LoginPage(handle: Handle<LoginPageProps>) {
               type="password"
               autocomplete="current-password"
             />
-            <button type="submit" className={authSubmitClassName}>
+            <Button type="submit" variant="primary" size="lg">
               Sign in
-            </button>
+            </Button>
           </form>
         </AuthShell>
       </Document>

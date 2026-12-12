@@ -10,6 +10,7 @@ import { animateExpandCollapse } from '../utils/motion.ts'
 export type ChatCitationRevealProps = {
   citationId: number
   source: ChatSource | undefined
+  showFilename?: boolean
 }
 
 export function ChatCitationReveal(handle: Handle<ChatCitationRevealProps>) {
@@ -25,15 +26,15 @@ export function ChatCitationReveal(handle: Handle<ChatCitationRevealProps>) {
   }
 
   return () => {
-    let { citationId, source } = handle.props
+    let { citationId, source, showFilename } = handle.props
     let label = `[${citationId}]`
     let fileLabel = source ? citationFileLabel(source) : null
 
     return (
-      <span className="inline-flex flex-col align-baseline">
+      <span className="inline-flex max-w-full flex-col align-baseline">
         <button
           type="button"
-          className="mx-0.5 inline rounded-md border border-border bg-surface-muted px-1.5 py-0.5 text-xs font-medium text-accent hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="mx-0.5 min-h-6 max-w-full self-start truncate rounded-oai-full bg-oai-bg-tertiary px-oai-4 py-oai-1 text-oai-web-body-sm text-oai-text-secondary hover:bg-oai-bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oai-text-primary"
           aria-expanded={open}
           title={
             source
@@ -44,7 +45,7 @@ export function ChatCitationReveal(handle: Handle<ChatCitationRevealProps>) {
             setOpen(!open)
           })}
         >
-          {label}
+          {showFilename && fileLabel ? `${label} ${fileLabel}` : label}
         </button>
         <span
           mix={ref((node) => {
@@ -54,14 +55,14 @@ export function ChatCitationReveal(handle: Handle<ChatCitationRevealProps>) {
               panelEl.style.opacity = '0'
             }
           })}
-          className="my-2 block w-full max-w-prose rounded-lg border border-border bg-surface-muted p-3 text-left"
+          className="my-2 block w-full max-w-prose rounded-oai-xl border border-oai-border bg-oai-bg-tertiary p-oai-6 text-start"
           hidden
           role="region"
           aria-label={`Citation ${citationId} details`}
         >
           {source ? (
             <>
-              <p className="mb-2 text-xs text-muted">
+              <p className="mb-2 text-oai-web-caption text-oai-text-secondary">
                 {fileLabel}
                 {source.extraction_method
                   ? ` · ${source.extraction_method}`
@@ -70,10 +71,10 @@ export function ChatCitationReveal(handle: Handle<ChatCitationRevealProps>) {
                   ? ` · RRF ${source.rrf_score.toFixed(3)}`
                   : ''}
               </p>
-              <p className="whitespace-pre-wrap text-sm text-foreground">{source.text}</p>
+              <p className="whitespace-pre-wrap text-oai-web-body-sm text-oai-text-primary">{source.text}</p>
             </>
           ) : (
-            <p className="text-sm text-muted">
+            <p className="text-oai-web-body-sm text-oai-text-secondary">
               No structured source for {label}. Citations come from the SSE{' '}
               <code className="text-xs">sources</code> event, not from model text alone.
             </p>

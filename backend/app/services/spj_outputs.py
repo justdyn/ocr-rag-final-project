@@ -57,6 +57,14 @@ def serialize_output(row: SpjOutput) -> dict:
     }
 
 
+async def get_output_for_user(
+    db: AsyncSession, output_id: str, owner_id: str,
+) -> SpjOutput | None:
+    return await db.scalar(select(SpjOutput).where(
+        SpjOutput.id == output_id, SpjOutput.owner_id == owner_id,
+    ))
+
+
 async def outputs_by_message(db: AsyncSession, message_ids: list[str]) -> dict[str, dict]:
     if not message_ids:
         return {}

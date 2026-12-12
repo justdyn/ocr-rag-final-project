@@ -1,4 +1,5 @@
-import { ref } from 'remix/component'
+import { Alert } from './primitives/alert.tsx'
+import { on, ref } from 'remix/component'
 import { ChatDockControls } from './chat-dock-controls.tsx'
 import { ChatMessageBubble } from './chat-message-bubble.tsx'
 import type { SpjDraftSerializable } from './spj-review-panel.tsx'
@@ -18,12 +19,15 @@ import {
   scopePromptBodyStyle,
   scopePromptStyle,
   scopePromptTitleStyle,
-  shellAlertStyle,
-} from './styles/chat-shell/main-styles.ts'
+  } from './styles/chat-shell/main-styles.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
 import { chatErrorBannerCopy } from '../utils/chat-stream-client.ts'
 import type { ChatMessage, ChatStreamError } from '../utils/chat-types.ts'
 import type { SentAttachment } from '../utils/composer-attachments.ts'
+import { reviewerHostStyle } from './styles/chat-shell/main-styles.ts'
+import { FileReviewer } from './file-reviewer/panel.tsx'
+import { ChatReviewerControls, MinimizeChat } from './file-reviewer/chat-controls.tsx'
+import type { FilePreview, PreviewCandidate } from '../utils/file-preview-types.ts'
 
 export function renderChatShellThread({
   authenticated,
@@ -51,6 +55,8 @@ export function renderChatShellThread({
   onSpjDraftClose,
   onSpjGenerated,
   homeGreeting,
+  reviewerWidth, reviewerMode = 'none', reviewerCandidate, reviewerCandidates = [], reviewerData = null, reviewerError = null, reviewerLoading = false,
+  onReviewerMode = () => {}, onReviewerSwitch = () => {}, onReviewerClose = () => {}, reviewerMobile = false,
 }: {
   authenticated: boolean
   messages: ChatMessage[]
@@ -77,6 +83,17 @@ export function renderChatShellThread({
   onSpjDraftClose: () => void
   onSpjGenerated: (message: ChatMessage) => void
   homeGreeting?: string
+  reviewerWidth?: number
+  reviewerMode?: 'none'|'split'|'full'|'full-chat'|'sheet-chat'
+  reviewerCandidate?: PreviewCandidate
+  reviewerCandidates?: PreviewCandidate[]
+  reviewerData?: FilePreview | null
+  reviewerError?: string | null
+  reviewerLoading?: boolean
+  onReviewerMode?: (mode:'none'|'split'|'full'|'full-chat'|'sheet-chat', animate?:boolean)=>void
+  onReviewerSwitch?: (id:string)=>void
+  onReviewerClose?: (animate?:boolean)=>void
+  reviewerMobile?: boolean
 }) {
   let inChatMode =
     authenticated &&
@@ -99,7 +116,19 @@ export function renderChatShellThread({
   )
 
   return (
-    <div mix={mainStyle}>
+    <div data-chat-host="" style={reviewerWidth === undefined ? undefined : { '--reviewer-width': `${reviewerWidth}px` }} data-reviewer={reviewerMode} data-reviewer-sheet={reviewerCandidate?.kind === 'xlsx' ? '' : undefined} role={reviewerMode === 'sheet-chat' ? 'dialog' : undefined} aria-modal={reviewerMode === 'sheet-chat' ? 'true' : undefined} aria-labelledby={reviewerMode === 'sheet-chat' ? 'reviewer-chat-title' : undefined} mix={[reviewerHostStyle,
+      on<HTMLElement, 'transitionend'>('transitionend', event => {
+        if (event.target === event.currentTarget && event.propertyName === 'grid-template-columns') {
+          event.currentTarget.removeAttribute('data-reviewer-track-motion')
+        }
+      }),
+      on('keydown',(event)=>{if(reviewerMode!=='sheet-chat')return;let e=event as KeyboardEvent;if(e.key==='Escape'){e.preventDefault();onReviewerMode('full');requestAnimationFrame(()=>document.querySelector<HTMLElement>('[aria-label="Open chat"]')?.focus())}else if(e.key==='Tab'){let dialog=e.currentTarget as HTMLElement,items=[...dialog.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],textarea,input,select,[tabindex]')].filter((item)=>item.tabIndex>=0&&!item.closest('[inert]')&&item.checkVisibility({visibilityProperty:true}));let first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus()}}})]}>
+    <ChatReviewerControls mode={reviewerMode} setMode={onReviewerMode} title={title ?? 'Tensho'} mobile={reviewerMobile} fileId={reviewerCandidate?.id ?? ''} conversationId={conversationId ?? ''} renderChat={minimize => (
+    <div data-chat-column="" data-reviewer-column={reviewerMode === 'none' ? undefined : reviewerMode} inert={reviewerMode === 'full' ? true : undefined} mix={mainStyle}>
+      {reviewerMode === 'sheet-chat' ? <div data-sheet-header="" className="flex h-12 shrink-0 items-center gap-2 px-3">
+        <MinimizeChat mobile onClick={minimize} />
+        <strong id="reviewer-chat-title" data-sheet-title="" className="min-w-0 flex-1 truncate text-oai-label-sm">{title ?? 'Tensho'}</strong>
+      </div> : null}
       <ShellMainHeader authenticated={authenticated} glassChrome hideTitle={!conversationId} title={title} />
       <div
         mix={[
@@ -107,6 +136,7 @@ export function renderChatShellThread({
           ref((node) => { if (node) bindListScroll(node as HTMLElement) }),
         ]}
         data-empty={showEmptyStage ? 'true' : 'false'}
+        data-chat-scroll=""
         data-lenis-prevent=""
       >
         <div mix={chatColumnStyle}>
@@ -130,10 +160,7 @@ export function renderChatShellThread({
             ) : null}
           </div>
           {banner ? (
-            <div mix={shellAlertStyle} role="alert">
-              <strong>{banner.title}</strong>
-              <div>{banner.body}</div>
-            </div>
+            <Alert tone="error" title={banner.title}>{banner.body}</Alert>
           ) : null}
           <ul
             mix={
@@ -177,6 +204,10 @@ export function renderChatShellThread({
           </div>
         </div>
       </div>
+    </div>
+    )} />
+    <FileReviewer candidate={reviewerCandidate} candidates={reviewerCandidates} mode={reviewerMode === 'none' ? 'split' : reviewerMode} title={title ?? 'Tensho'} data={reviewerData} error={reviewerError} loading={reviewerLoading} onMode={onReviewerMode} onSwitch={onReviewerSwitch} onClose={onReviewerClose}/>
+
       {renderSpjDraftDialog({ draft: spjDraft, opener: spjDraftOpener, onClose: onSpjDraftClose, onGenerated: onSpjGenerated })}
     </div>
   )

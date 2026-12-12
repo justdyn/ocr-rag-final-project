@@ -3,23 +3,195 @@
 @source '../**/*.{ts,tsx}';
 
 @theme {
-  /* Styleguide §3.1 minimum token set (+ existing shell tokens kept) */
-  --color-background: #f7f7f5;
-  --color-surface: #ffffff;
-  --color-surface-muted: #efefec;
-  --color-surface-press: #f3f3f3;
-  --color-foreground: #0d0d0d;
-  --color-muted: #8f8f8f;
-  --color-subtle: #5d5d5d;
-  --color-accent: #1a5f4a;
-  --color-accent-foreground: #f5faf8;
-  --color-border: #e2e2de;
-  --color-destructive: #b42318;
-  --color-success: #1b7a3d;
-  --text-display: 2rem;
-  --ease-out-premium: cubic-bezier(0.22, 1, 0.36, 1);
   --font-sans: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+}
+
+@theme static {
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 280ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --color-oai-bg-primary: #ffffff;
+  --color-oai-bg-secondary: #e8e8e8;
+  --color-oai-bg-tertiary: #f3f3f3;
+  --color-oai-text-primary: #0d0d0d;
+  --color-oai-text-secondary: #5d5d5d;
+  --color-oai-text-tertiary: #8f8f8f;
+  --color-oai-text-inverse: #ffffff;
+  --color-oai-icon-primary: var(--color-oai-text-primary);
+  --color-oai-icon-secondary: var(--color-oai-text-secondary);
+  --color-oai-icon-tertiary: var(--color-oai-text-tertiary);
+  --color-oai-icon-inverse: var(--color-oai-text-inverse);
+  --color-oai-icon-blue: var(--color-oai-accent-blue);
+  --color-oai-icon-red: var(--color-oai-accent-red);
+  --color-oai-icon-orange: var(--color-oai-accent-orange);
+  --color-oai-border: #0d0d0d1a;
+  --color-oai-border-light: #0d0d0d0d;
+  --color-oai-border-heavy: #0d0d0d26;
+  --color-oai-control-border: #767676;
+  --color-oai-black-primary: #0d0d0d;
+  --color-oai-interactive: var(--color-oai-black-primary);
+  --color-oai-accent-blue: #0285ff;
+  --color-oai-accent-red: #e02e2a;
+  --color-oai-action-on-danger: #000000;
+  --color-oai-accent-orange: #e25507;
+  --color-oai-accent-green: #008635;
+  --color-oai-selected: var(--color-oai-accent-blue);
+  --shadow-oai-01: 0 4px 16px #0000000D;
+
+  /* Web metrics have their own utilities so existing File Reviewer typography keeps its paint. */
+  --text-oai-web-heading-1: 36px;
+  --text-oai-web-heading-1--line-height: 40px;
+  --text-oai-web-heading-1--font-weight: 600;
+  --text-oai-web-heading-1--letter-spacing: -0.1px;
+  --text-oai-web-heading-2: 24px;
+  --text-oai-web-heading-2--line-height: 28px;
+  --text-oai-web-heading-2--font-weight: 600;
+  --text-oai-web-heading-2--letter-spacing: -0.25px;
+  --text-oai-web-heading-3: 18px;
+  --text-oai-web-heading-3--line-height: 26px;
+  --text-oai-web-heading-3--font-weight: 600;
+  --text-oai-web-heading-3--letter-spacing: -0.45px;
+  --text-oai-web-body: 16px;
+  --text-oai-web-body--line-height: 26px;
+  --text-oai-web-body--font-weight: 400;
+  --text-oai-web-body--letter-spacing: -0.4px;
+  --text-oai-web-body-sm: 14px;
+  --text-oai-web-body-sm--line-height: 18px;
+  --text-oai-web-body-sm--font-weight: 400;
+  --text-oai-web-body-sm--letter-spacing: -0.3px;
+  --text-oai-web-caption: 12px;
+  --text-oai-web-caption--line-height: 16px;
+  --text-oai-web-caption--font-weight: 400;
+  --text-oai-web-caption--letter-spacing: -0.1px;
+  --text-oai-web-label-sm: 12px;
+  --text-oai-web-label-sm--line-height: 18px;
+  --text-oai-web-label-sm--font-weight: 600;
+  --text-oai-web-label-sm--letter-spacing: -0.32px;
+
+  --text-oai-caption: 12px;
+  --text-oai-caption--line-height: 16px;
+  --text-oai-body: 16px;
+  --text-oai-body--line-height: 24px;
+  --text-oai-body--letter-spacing: -0.32px;
+  --text-oai-label-sm: 12px;
+  --text-oai-label-sm--line-height: 18px;
+  --text-oai-label-sm--font-weight: 600;
+
+  /* Figma values reported by the reviewer. */
+  --text-oai-title-1: 28px;
+  --text-oai-title-1--line-height: 34px;
+  --text-oai-label-lg: 16px;
+  --text-oai-label-lg--line-height: 24px;
+  --text-oai-label-lg--font-weight: 500;
+
+  /* Public Apps SDK UI fallback. See .docs/plan/references/oai-foundations.md. */
+  --color-oai-bg-elevated: #ffffff;
+  --color-oai-bg-elevated-secondary: #f9f9f9;
+  --color-oai-border-subtle: rgb(13 13 13 / 5%);
+  --color-oai-interactive-hover: #303030;
+  --color-oai-interactive-active: #414141;
+  --color-oai-focus: var(--color-oai-accent-blue);
+  --color-oai-info: #0169cc;
+  --color-oai-success: #00692a;
+  --color-oai-warning: #923b0f;
+  --color-oai-danger: #911e1b;
+
+  --font-oai-sans: var(--font-sans);
+  --font-oai-mono: var(--font-mono);
+  --font-weight-oai-body: 400;
+  --text-oai-title-1--font-weight: 600;
+  --text-oai-body-sm: 14px;
+  --text-oai-body-sm--line-height: 20px;
+  --text-oai-body-sm--font-weight: 400;
+  --text-oai-body-sm--letter-spacing: 0em;
+
+  --spacing-oai-0: 0px;
+  --spacing-oai-1: 2px;
+  --spacing-oai-2: 4px;
+  --spacing-oai-4: 8px;
+  --spacing-oai-6: 12px;
+  --spacing-oai-8: 16px;
+  --spacing-oai-12: 24px;
+  --spacing-oai-16: 32px;
+  --spacing-oai-20: 40px;
+  --spacing-oai-24: 48px;
+  --spacing-oai-32: 64px;
+  --spacing-oai-64: 128px;
+  --spacing-oai-button-lg-inline: 20px;
+  --spacing-oai-icon: 24px;
+  --spacing-oai-sdk: 0.25rem;
+  --spacing-oai-composer-gutter-compact: 0.5rem;
+  --spacing-oai-composer-gutter: 0.75rem;
+  --spacing-oai-thread-gutter: 1rem;
+  --spacing-oai-chat-gutter: 1.25rem;
+  --spacing-oai-dialog-padding: 1.25rem;
+  --radius-oai-2xs: 0.125rem;
+  --radius-oai-xs: 0.25rem;
+  --radius-oai-sm: 0.375rem;
+  --radius-oai-md: 0.5rem;
+  --radius-oai-lg: 0.625rem;
+  --radius-oai-xl: 0.75rem;
+  --radius-oai-2xl: 1rem;
+  --radius-oai-3xl: 1.25rem;
+  --radius-oai-4xl: 1.5rem;
+  --radius-oai-full: 9999px;
+
+  --shadow-oai-100: 0 1px 2px -1px rgb(0 0 0 / 8%);
+  --shadow-oai-200: 0 2px 4px -1px rgb(0 0 0 / 8%);
+  --shadow-oai-300: 0 4px 8px -2px rgb(0 0 0 / 10%);
+  --shadow-oai-400: 0 8px 16px -4px rgb(0 0 0 / 12%);
+
+  --duration-oai-basic: 150ms;
+  --duration-oai-menu: 120ms;
+  --duration-oai-tooltip: 120ms;
+  --duration-oai-dialog: 220ms;
+  --duration-oai-sheet: 220ms;
+  --duration-oai-toast: 180ms;
+  --ease-oai-basic: ease;
+  --ease-oai-enter: cubic-bezier(0.19, 1, 0.22, 1);
+  --ease-oai-exit: cubic-bezier(0.8, 0, 0.4, 1);
+  --ease-oai-exit-snappy: cubic-bezier(0.65, 0, 0.4, 1);
+  --ease-oai-move: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+/* Dark web roles and retained SDK fallbacks. */
+[data-theme="dark"] {
+  --color-oai-bg-primary: #212121;
+  --color-oai-bg-secondary: #303030;
+  --color-oai-bg-tertiary: #414141;
+  --color-oai-bg-elevated: #303030;
+  --color-oai-bg-elevated-secondary: #414141;
+  --color-oai-text-primary: #ffffff;
+  --color-oai-text-secondary: #cdcdcd;
+  --color-oai-text-tertiary: #afafaf;
+  --color-oai-text-inverse: #0d0d0d;
+  --color-oai-icon-primary: var(--color-oai-text-primary);
+  --color-oai-icon-secondary: var(--color-oai-text-secondary);
+  --color-oai-icon-tertiary: var(--color-oai-text-tertiary);
+  --color-oai-icon-inverse: var(--color-oai-text-inverse);
+  --color-oai-icon-red: var(--color-oai-accent-red);
+  --color-oai-icon-orange: var(--color-oai-accent-orange);
+  --color-oai-accent-red: #ff8583;
+  --color-oai-accent-orange: #ff9e6c;
+  --color-oai-accent-green: #40c977;
+  --color-oai-border-subtle: rgb(255 255 255 / 6%);
+  --color-oai-border-light: var(--color-oai-border-subtle);
+  --color-oai-border: #ffffff26;
+  --color-oai-border-heavy: rgb(255 255 255 / 20%);
+  --color-oai-control-border: #afafaf;
+  --color-oai-interactive: #f3f3f3;
+  --color-oai-interactive-hover: #ededed;
+  --color-oai-interactive-active: #dcdcdc;
+  --color-oai-info: #66b5ff;
+  --color-oai-success: #04b84c;
+  --color-oai-warning: #e25507;
+  --color-oai-danger: #e02e2a;
+  --shadow-oai-100: 0 1px 2px -1px rgb(0 0 0 / 20%);
+  --shadow-oai-200: 0 2px 4px -1px rgb(0 0 0 / 20%);
+  --shadow-oai-300: 0 4px 8px -2px rgb(0 0 0 / 36%);
+  --shadow-oai-400: 0 8px 16px -4px rgb(0 0 0 / 30%);
 }
 
 @layer base, rmx-reset, rmx;
@@ -49,7 +221,7 @@ html:has([data-attachment-preview]:popover-open) {
       0 4px 14px rgb(37 53 80 / .12);
 
     @media (prefers-reduced-transparency: reduce) {
-      --chat-glass-fill: var(--home-bg);
+      --chat-glass-fill: var(--color-oai-bg-primary);
       --chat-glass-shadow: 0 0 transparent;
       background-image: none;
     }
@@ -57,5 +229,68 @@ html:has([data-attachment-preview]:popover-open) {
 }
 
 .assistant-response > :first-child { margin-block-start: 0; }
+
+body:has([data-auth-onboarding][data-show="true"]) [data-auth-form] {
+  visibility: hidden;
+}
 .assistant-response > :last-child { margin-block-end: 0; }
-.assistant-response-actions { @apply mt-2 flex min-h-8 items-center gap-2; }
+.assistant-response-content > :last-child { margin-block-end: 0; }
+.assistant-response-actions { @apply flex min-h-6 items-center gap-oai-4; }
+.assistant-response-actions > button { min-height: 24px; }
+
+@layer components {
+  dialog::backdrop {
+    transition: background-color var(--motion-base) var(--ease-out);
+  }
+  @starting-style {
+    dialog[open]::backdrop { background-color: transparent; }
+  }
+  dialog[open][data-closing]::backdrop { background-color: transparent; }
+  @media (prefers-reduced-motion: reduce) {
+    dialog::backdrop { transition-duration: 0ms; }
+  }
+  .library-filter-indicator {
+    width: 74px;
+    transition: transform var(--motion-base) var(--ease-out);
+    pointer-events: none;
+  }
+  .library-filter[data-filter-index="1"] .library-filter-indicator { transform: translateX(74px); }
+  .library-filter[data-filter-index="2"] .library-filter-indicator { transform: translateX(148px); }
+  @media (prefers-reduced-motion: reduce) {
+    .library-filter-indicator { transition-duration: 0ms; }
+  }
+}
+
+html[data-sidebar-dragging], html[data-sidebar-dragging] * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+html[data-sidebar-dragging] [data-sidebar-resize-line] {
+  background: var(--color-oai-border-heavy);
+}
+.hide-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.hide-scrollbar::-webkit-scrollbar { display: none; }
+
+@property --recents-top-alpha {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+@property --recents-bottom-alpha {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+.sidebar-recents-fade {
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / var(--recents-top-alpha)), black 32px, black calc(100% - 32px), rgb(0 0 0 / var(--recents-bottom-alpha)));
+}
+.sidebar-recents-fade[data-fade-top] { --recents-top-alpha: 0; }
+.sidebar-recents-fade[data-fade-bottom] { --recents-bottom-alpha: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-recents-fade {
+    transition: --recents-top-alpha var(--motion-fast) var(--ease-out), --recents-bottom-alpha var(--motion-fast) var(--ease-out);
+  }
+}

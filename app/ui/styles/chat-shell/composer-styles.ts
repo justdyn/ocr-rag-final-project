@@ -8,8 +8,8 @@ export const composerSectionStyle = css({
 })
 
 const mobile = '@media (max-width: 767px)'
-const multiline = '&:is([data-multiline="true"], :has([data-composer-attachments]))'
-const focusRing = { outline: '2px solid #0d0d0d', outlineOffset: '2px' }
+const multiline = '&:is([data-multiline="true"], :has([data-composer-attachments]), [data-reviewer-column="sheet-chat"] *)'
+const focusRing = { outline: '2px solid var(--color-oai-accent-blue)', outlineOffset: '2px' }
 const inputTypography = {
   font: 'inherit',
   fontSize: '16px',
@@ -28,11 +28,11 @@ export const composerPillStyle = css({
   minHeight: '56px',
   padding: '9px 10px',
   borderRadius: '9999px',
-  backgroundColor: 'var(--home-bg)',
-  boxShadow: '0 4px 16px #0000000D',
-  border: '1px solid #0d0d0d1a',
+  backgroundColor: 'var(--color-oai-bg-primary)',
+  boxShadow: 'var(--shadow-oai-01)',
+  border: '1px solid var(--color-oai-border)',
   '&:focus-within': {
-    borderColor: 'var(--home-border-strong)',
+    borderColor: 'var(--color-oai-border-heavy)',
     boxShadow: '0 6px 18px #0000000D',
   },
   '& > button': { gridColumn: 1, gridRow: 1 },
@@ -63,10 +63,10 @@ export const composerIconBtnStyle = css({
   justifyContent: 'center',
   borderRadius: '9999px',
   background: 'transparent',
-  color: 'var(--home-fg)',
+  color: 'var(--color-oai-text-primary)',
   cursor: 'pointer',
-  transition: 'background-color 150ms var(--home-ease-out), transform 120ms var(--home-ease-out)',
-  '&:hover': { background: 'var(--home-surface)' },
+  transition: 'background-color 150ms var(--ease-oai-enter), transform 120ms var(--ease-oai-enter)',
+  '&:hover': { background: 'var(--color-oai-bg-tertiary)' },
   '&:focus-visible': focusRing,
   [mobile]: { width: '44px', height: '44px' },
   '&:disabled': { opacity: 0.45, cursor: 'not-allowed' },
@@ -82,9 +82,9 @@ export const composerInputStyle = css({
   resize: 'none',
   overflowY: 'auto',
   background: 'transparent',
-  color: 'var(--home-fg)',
+  color: 'var(--color-oai-text-primary)',
   outline: 'none',
-  '&::placeholder': { color: 'var(--home-muted)' },
+  '&::placeholder': { color: 'var(--color-oai-text-tertiary)' },
   [mobile]: { maxHeight: '30vh' },
 })
 
@@ -117,15 +117,15 @@ export const composerActionPillStyle = css({
   minHeight: '36px',
   padding: '8px 12px',
   borderRadius: '9999px',
-  background: 'var(--home-surface)',
-  color: 'var(--home-fg)',
+  background: 'var(--color-oai-bg-tertiary)',
+  color: 'var(--color-oai-text-primary)',
   font: 'inherit',
   fontSize: '13px',
   fontWeight: 500,
   lineHeight: '20px',
   cursor: 'pointer',
-  transition: 'background-color 150ms var(--home-ease-out), transform 120ms var(--home-ease-out), opacity 120ms var(--home-ease-out)',
-  '&:hover:not(:disabled), &:focus-visible:not(:disabled)': { background: 'var(--home-border)', outline: 'none' },
+  transition: 'background-color 150ms var(--ease-oai-enter), transform 120ms var(--ease-oai-enter), opacity 120ms var(--ease-oai-enter)',
+  '&:hover:not(:disabled), &:focus-visible:not(:disabled)': { background: 'var(--color-oai-border-light)' },
   '&:active:not(:disabled)': { transform: 'scale(0.98)' },
   '&:disabled': { opacity: 0.45, cursor: 'not-allowed' },
   '&:focus-visible': focusRing,
@@ -142,28 +142,17 @@ export const sendButtonStyle = css({
   alignItems: 'center',
   justifyContent: 'center',
   borderRadius: '9999px',
-  background: 'var(--home-fg)',
-  color: 'var(--home-bg)',
+  background: 'var(--color-oai-black-primary)',
+  color: 'var(--color-oai-text-inverse)',
   cursor: 'pointer',
-  transition: 'opacity 150ms var(--home-ease-out), transform 120ms var(--home-ease-out)',
+  transition: 'opacity 150ms var(--ease-oai-enter), transform 120ms var(--ease-oai-enter)',
   '&:hover:enabled': { opacity: 0.88 },
   '&:focus-visible': focusRing,
-  '&:disabled': { background: 'var(--home-surface)', color: 'var(--home-muted)', cursor: 'default' },
+  '&:disabled': { background: 'var(--color-oai-bg-tertiary)', color: 'var(--color-oai-icon-tertiary)', cursor: 'default' },
   [mobile]: { width: '44px', height: '44px' },
 })
 
 /** Grayscale status line under the composer — §3.5 shell skin, not Tensho tokens. */
-export const composerFeedbackStyle = css({
-  margin: '8px 12px 0',
-  fontSize: '13px',
-  lineHeight: '18px',
-  color: 'var(--home-muted)',
-  '& a': {
-    color: 'var(--home-fg)',
-    textUnderlineOffset: '2px',
-  },
-})
-
 export const composerAttachStripStyle = css({
   display: 'flex',
   flexDirection: 'row',
@@ -182,8 +171,8 @@ export const composerThumbStyle = css({
   height: '56px',
   borderRadius: '12px',
   overflow: 'hidden',
-  background: 'var(--home-surface)',
-  border: '1px solid var(--home-border-strong)',
+  background: 'var(--color-oai-bg-tertiary)',
+  border: '1px solid var(--color-oai-border-heavy)',
   '&[data-failed="true"]': { opacity: 0.72 },
   // Hide + hover-reveal must share this mixin. Each css() is @layer rmx.<hash>;
   // a later layer beats higher-specificity rules in an earlier one, so putting
@@ -207,7 +196,7 @@ export const composerThumbIconWrapStyle = css({
   justifyContent: 'center',
   width: '100%',
   height: '100%',
-  color: 'var(--home-muted)',
+  color: 'var(--color-oai-text-tertiary)',
 })
 
 export const composerThumbOverlayStyle = css({
@@ -239,7 +228,7 @@ export const composerThumbRemoveStyle = css({
   background: 'rgba(13, 13, 13, 0.78)',
   color: '#ffffff',
   cursor: 'pointer',
-  transition: 'opacity 150ms var(--home-ease-out)',
+  transition: 'opacity 150ms var(--ease-oai-enter)',
   '&:focus-visible': {
     opacity: 1,
     outline: '2px solid #ffffff',
@@ -260,7 +249,7 @@ export const composerThumbOpenStyle = css({
   cursor: 'pointer',
   font: 'inherit',
   '&:focus-visible': {
-    outline: '2px solid var(--home-fg)',
+    outline: '2px solid var(--color-oai-accent-blue)',
     outlineOffset: '1px',
   },
 })
@@ -294,8 +283,8 @@ export const composerPreviewPanelStyle = css({
   width: 'min(920px, calc(100vw - 32px))',
   height: 'min(82vh, 720px)',
   borderRadius: '16px',
-  border: '1px solid var(--home-border-strong)',
-  background: 'var(--home-bg)',
+  border: '1px solid var(--color-oai-border-heavy)',
+  background: 'var(--color-oai-bg-primary)',
   overflow: 'hidden',
   boxShadow: '0 24px 64px rgba(0, 0, 0, 0.28)',
 })
@@ -305,7 +294,7 @@ export const composerPreviewHeaderStyle = css({
   alignItems: 'center',
   gap: '8px',
   padding: '10px 12px',
-  borderBottom: '1px solid var(--home-border)',
+  borderBottom: '1px solid var(--color-oai-border-light)',
   flexShrink: 0,
 })
 
@@ -318,7 +307,7 @@ export const composerPreviewTitleStyle = css({
   whiteSpace: 'nowrap',
   fontSize: '13px',
   lineHeight: '18px',
-  color: 'var(--home-fg)',
+  color: 'var(--color-oai-text-primary)',
 })
 
 export const composerPreviewCloseStyle = css({
@@ -337,7 +326,7 @@ export const composerPreviewCloseStyle = css({
   cursor: 'pointer',
   flexShrink: 0,
   '&:focus-visible': {
-    outline: '2px solid var(--home-fg)',
+    outline: '2px solid var(--color-oai-accent-blue)',
     outlineOffset: '1px',
   },
 })
@@ -348,7 +337,7 @@ export const composerPreviewBodyStyle = css({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  background: 'var(--home-surface)',
+  background: 'var(--color-oai-bg-tertiary)',
   overflow: 'hidden',
 })
 

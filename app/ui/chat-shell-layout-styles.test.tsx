@@ -140,7 +140,7 @@ describe('chat shell — viewport-bound layout contract', () => {
     let base = text.slice(0, glassAt)
     assert.match(
       base,
-      /background:\s*var\(--home-bg\)/,
+      /background:\s*var\(--color-oai-bg-primary\)/,
       `library header stays in-flow opaque, got: ${base}`,
     )
     let glass = text.slice(glassAt)
@@ -291,9 +291,11 @@ describe('chat shell — viewport-bound layout contract', () => {
     )
     assert.match(
       text,
-      /background-color:\s*var\(--home-bg\)/,
+      /background-color:\s*var\(--color-oai-bg-primary\)/,
       `pill uses the specified white surface, got: ${text}`,
     )
+    assert.match(text, /border:\s*1px solid var\(--color-oai-border\)/)
+    assert.match(text, /box-shadow:\s*var\(--shadow-oai-01\)/)
     view.cleanup()
   })
 
@@ -314,23 +316,23 @@ describe('chat shell — viewport-bound layout contract', () => {
       let base = text.slice(0, glassAt)
       assert.match(
         base,
-        /&:hover[\s\S]*?background:\s*var\(--home-surface\)/,
+        /&:hover[\s\S]*?background:\s*var\(--color-oai-bg-tertiary\)/,
         `non-glass (library) flat hover preserved, got: ${base}`,
       )
       let glass = text.slice(glassAt)
       assert.match(
         glass,
-        /data-glass="true"\][\s\S]{0,120}?background:\s*var\(--home-bg\)/,
-        `idle chip is opaque page color (--home-bg), got: ${glass}`,
+        /data-glass="true"\][\s\S]{0,120}?background:\s*var\(--color-oai-bg-primary\)/,
+        `idle chip is opaque page color (--color-oai-bg-primary), got: ${glass}`,
       )
       assert.match(
         glass,
-        /:hover[\s\S]{0,120}?background:\s*var\(--home-bg\)/,
+        /:hover[\s\S]{0,120}?background:\s*var\(--color-oai-bg-primary\)/,
         `glass hover stays pinned to page color (no surface flip), got: ${glass}`,
       )
       assert.match(
         glass,
-        /:focus-visible[\s\S]{0,120}?background:\s*var\(--home-bg\)/,
+        /:focus-visible[\s\S]{0,120}?background:\s*var\(--color-oai-bg-primary\)/,
         `glass focus stays pinned to page color, got: ${glass}`,
       )
       assert.doesNotMatch(
