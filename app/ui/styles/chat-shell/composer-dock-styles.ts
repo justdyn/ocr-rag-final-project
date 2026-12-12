@@ -11,6 +11,7 @@ export const chatScrollRegionStyle = css({
   width: '100%',
   overflowY: 'auto',
   paddingTop: '52px',
+  marginTop: 'var(--reviewer-chat-scroll-top, 0px)',
   '&[data-empty="false"]': {
     rowGap: '24px',
     '& > :first-child': { flex: '1 0 auto' },
@@ -62,7 +63,7 @@ export const composerDockStyle = css({
       zIndex: -1,
       background: [
         'radial-gradient(ellipse at 50% 65%, rgb(219 229 243 / calc(.12 + var(--chat-dock-depth, 0) * .12)), transparent 60%)',
-        'linear-gradient(to bottom, transparent, rgb(255 255 255 / .12) 24px, rgb(255 255 255 / .86) 64px, var(--home-bg))',
+        'linear-gradient(to bottom, transparent, rgb(255 255 255 / .12) 24px, rgb(255 255 255 / .86) 64px, var(--color-oai-bg-primary))',
       ].join(', '),
       maskImage: 'linear-gradient(to right, transparent, black 15px, black calc(100% - 15px), transparent)',
       pointerEvents: 'none',

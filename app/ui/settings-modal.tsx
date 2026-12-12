@@ -1,41 +1,23 @@
 /**
- * Settings modal — ChatGPT-style chrome (§3.5): debounced local search filter + left nav
- * + pane host. Panes are presentational extracts (account / password / llm); state and
- * fetches live here. Search is a local nav filter (labels + synonyms) — no network call;
- * each tick owns an AbortController, stale ticks dropped. No React hooks / <motion.*>.
+ * Settings modal with Account, Password, and admin-only LLM / API panes.
+ * Pane state and data loading stay here; pane controls stay in their extracts.
  */
-import { on, ref, type Handle } from 'remix/component'
+import { on, type Handle } from 'remix/component'
 
 import { routes } from '../routes.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
-import { animateMenuFade } from '../utils/motion.ts'
-import { debounce } from '../utils/debounce.ts'
-import { lockScroll, restoreFocus, trapTab } from '../utils/modal-focus.ts'
-import {
-  settingsModalOverlayStyle,
-  settingsModalStyle,
-  settingsModalBodyStyle,
-  settingsModalSrOnlyStyle,
-  settingsModalTitleStyle,
-  settingsModalSearchStyle,
-  settingsModalSearchInputStyle,
-  settingsModalCloseStyle,
-  settingsModalNavStyle,
-  settingsModalNavItemsStyle,
-  settingsModalNavItemStyle,
-  settingsModalNavItemActiveStyle,
-  settingsModalContentStyle,
-  settingsModalInputHintStyle,
-} from './styles/chat-shell/sidebar-styles.ts'
-import { Icon } from './icons.tsx'
+import { Dialog } from './primitives/dialog.tsx'
+import { Tabs } from './primitives/tabs.tsx'
 import { AccountPane } from './settings-account-pane.tsx'
 import { PasswordPane } from './settings-password-pane.tsx'
 import { LlmPane, type LlmConfigFormState } from './settings-llm-pane.tsx'
+import { Icon, type IconName } from './icons.tsx'
 
 export interface SettingsModalProps {
   userRole: 'admin' | 'user'
   userName: string
   userEmail: string
+  opener?: HTMLElement | null
   onClose: () => void
 }
 
@@ -53,29 +35,27 @@ type ActivePane = 'account' | 'password' | 'llm'
 type NavItem = {
   id: ActivePane
   label: string
-  icon: 'User' | 'Key' | 'Sparkles'
-  synonyms: string[]
+  icon: IconName
+  keywords: string
   adminOnly?: boolean
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'account', label: 'Account', icon: 'User', synonyms: ['profile', 'email', 'name'] },
-  { id: 'password', label: 'Password', icon: 'Key', synonyms: ['pass', 'security'] },
+  { id: 'account', label: 'Account', icon: 'User', keywords: 'profile email display name' },
+  { id: 'password', label: 'Password', icon: 'Key', keywords: 'security change current new confirm' },
   {
     id: 'llm',
     label: 'LLM / API',
-    icon: 'Sparkles',
-    synonyms: ['api', 'key', 'model', 'endpoint', 'openai'],
+    icon: 'Settings',
+    keywords: 'model key provider endpoint',
     adminOnly: true,
   },
 ]
 
-const SEARCH_DEBOUNCE_MS = 200
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
 
 export function SettingsModal(handle: Handle<SettingsModalProps>) {
   let isAdmin = handle.props.userRole === 'admin'
-  let activePane: ActivePane = 'account'
   let llmConfig: LlmConfigFormState = {
     api_key: '',
     base_url: '',
@@ -99,48 +79,6 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
     saving: false,
     error: null as string | null,
     success: null as string | null,
-  }
-  let modalEl: HTMLElement | null = null
-  let overlayEl: HTMLElement | null = null
-  let lastFocused: HTMLElement | null = null
-  // Local search filter
-  let searchValue = ''
-  let visibleQuery = ''
-  let searchAbort: AbortController | null = null
-
-  function visibleNavItems(): NavItem[] {
-    return NAV_ITEMS.filter(
-      (item) =>
-        (!item.adminOnly || isAdmin) &&
-        (visibleQuery === '' ||
-          item.label.toLowerCase().includes(visibleQuery) ||
-          item.synonyms.some((s) => s.includes(visibleQuery))),
-    )
-  }
-
-  async function applySearch(query: string, signal: AbortSignal) {
-    // Yield one microtask so a close/abort between tick and apply drops the stale tick.
-    await Promise.resolve()
-    if (signal.aborted) return
-    visibleQuery = query
-    let items = visibleNavItems()
-    if (items.length > 0 && !items.some((item) => item.id === activePane)) {
-      activePane = items[0].id
-    }
-    handle.update()
-  }
-
-  let searchDebounce = debounce((query: string) => {
-    searchAbort?.abort()
-    let controller = new AbortController()
-    searchAbort = controller
-    void applySearch(query.trim().toLowerCase(), controller.signal)
-  }, SEARCH_DEBOUNCE_MS)
-
-  function onSearchInput(event: Event) {
-    searchValue = (event.target as HTMLInputElement).value
-    searchDebounce(searchValue)
-    handle.update()
   }
 
   function applyLlmResponse(data: LlmConfigResponse) {
@@ -271,196 +209,36 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
     }
   }
 
-  function closeModal() {
-    // Sync teardown: queueTask onClose left zombie overlay (blur + pointer-events).
-    searchDebounce.cancel()
-    searchAbort?.abort()
-    overlayEl?.removeAttribute('data-open')
-    if (modalEl) {
-      animateMenuFade(modalEl, false)
-    }
+
+  function close() {
     handle.props.onClose()
   }
 
-  // Setup: focus trap, body scroll lock, load admin config if admin
-  if (typeof window !== 'undefined') {
-    let releaseScroll = () => {}
-    handle.queueTask(() => {
-      lastFocused = document.activeElement as HTMLElement
-      releaseScroll = lockScroll()
-      modalEl?.focus()
-      // Set overlay data-open for visibility/interaction
-      if (overlayEl) {
-        overlayEl.setAttribute('data-open', 'true')
-      }
-    })
-
-    let onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        closeModal()
-        return
-      }
-      if (modalEl) trapTab(event, modalEl)
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-
-    // Load LLM config if admin
-    if (isAdmin) {
-      handle.queueTask(loadLlmConfig)
-    }
-
-    handle.signal.addEventListener('abort', () => {
-      window.removeEventListener('keydown', onKeyDown)
-      releaseScroll()
-      restoreFocus(lastFocused)
-    })
-  }
+  if (typeof window !== 'undefined' && isAdmin) handle.queueTask(loadLlmConfig)
 
   return () => {
-    let items = visibleNavItems()
-
-    return (
-      <div
-        mix={[
-          settingsModalOverlayStyle,
-          on('click', closeModal),
-          ref((node) => {
-            overlayEl = node as HTMLElement
-          }),
-        ]}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-modal-title"
-      >
-        <div
-          mix={[
-            settingsModalStyle,
-            on('click', (e) => e.stopPropagation()),
-            ref((node) => {
-              modalEl = node as HTMLElement
-              if (modalEl) {
-                modalEl.tabIndex = -1
-                // Fade in
-                animateMenuFade(modalEl, true)
-              }
-            }),
-          ]}
-        >
-          {/* Scope 2: sr-only; Scope 3 (≤900px): visible top-left, owns aria-labelledby */}
-          <h2 id="settings-modal-title" mix={settingsModalTitleStyle}>
-            {SHELL_COPY.settings}
-          </h2>
-
-          <div mix={settingsModalBodyStyle}>
-            {/* Left rail: close + pill search + filtered items (Figma 5:1247 — no top header) */}
-            <nav mix={settingsModalNavStyle} aria-label="Settings sections">
-              <button
-                type="button"
-                aria-label="Close settings"
-                mix={[settingsModalCloseStyle, on('click', closeModal)]}
-              >
-                <Icon name="X" size={20} />
-              </button>
-              <div mix={settingsModalSearchStyle}>
-                <Icon name="Search" size={16} />
-                <label htmlFor="settings-search" mix={settingsModalSrOnlyStyle}>
-                  Search settings
-                </label>
-                <input
-                  id="settings-search"
-                  name="search"
-                  type="text"
-                  value={searchValue}
-                  placeholder="Search settings"
-                  mix={[settingsModalSearchInputStyle, on<HTMLInputElement, 'input'>('input', onSearchInput)]}
-                />
-              </div>
-              {/* Desktop: display:contents (children act as direct nav items);
-                  Mobile ≤900: horizontal scroll row (CSS flip, one DOM tree) */}
-              <div mix={settingsModalNavItemsStyle}>
-                {items.map((item) => (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activePane === item.id}
-                    mix={[
-                      settingsModalNavItemStyle,
-                      activePane === item.id && settingsModalNavItemActiveStyle,
-                      on('click', () => {
-                        activePane = item.id
-                        handle.update()
-                      }),
-                    ]}
-                  >
-                    <Icon name={item.icon} size={18} />
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-              {items.length === 0 && (
-                <span mix={settingsModalInputHintStyle}>No matching settings</span>
-              )}
-            </nav>
-
-            {/* Right panel */}
-            <div mix={settingsModalContentStyle}>
-              {activePane === 'account' && (
-                <AccountPane
-                  userEmail={handle.props.userEmail}
-                  name={accountForm.name}
-                  saving={accountForm.saving}
-                  error={accountForm.error}
-                  success={accountForm.success}
-                  onNameInput={(e) => {
-                    accountForm.name = (e.target as HTMLInputElement).value
-                    handle.update()
-                  }}
-                  onSave={saveAccount}
-                />
-              )}
-              {activePane === 'password' && (
-                <PasswordPane
-                  current={passwordForm.current}
-                  next={passwordForm.next}
-                  saving={passwordForm.saving}
-                  error={passwordForm.error}
-                  success={passwordForm.success}
-                  onCurrentInput={(e) => {
-                    passwordForm.current = (e.target as HTMLInputElement).value
-                    handle.update()
-                  }}
-                  onNextInput={(e) => {
-                    passwordForm.next = (e.target as HTMLInputElement).value
-                    handle.update()
-                  }}
-                  onSave={savePassword}
-                />
-              )}
-              {activePane === 'llm' && isAdmin && (
-                <LlmPane
-                  config={llmConfig}
-                  onApiKeyInput={(e) => {
-                    llmConfig.api_key = (e.target as HTMLInputElement).value
-                    handle.update()
-                  }}
-                  onBaseUrlInput={(e) => {
-                    llmConfig.base_url = (e.target as HTMLInputElement).value
-                    handle.update()
-                  }}
-                  onModelChange={(model) => {
-                    llmConfig.model = model
-                    llmConfig.success = null
-                    handle.update()
-                  }}
-                  onSave={saveLlmConfig}
-                  onClear={clearLlmKey}
-                />
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    )
+    let content = {
+      account: <AccountPane userEmail={handle.props.userEmail} name={accountForm.name}
+        saving={accountForm.saving} error={accountForm.error} success={accountForm.success}
+        onNameInput={event => { accountForm.name = (event.target as HTMLInputElement).value; handle.update() }}
+        onSave={saveAccount} />,
+      password: <PasswordPane current={passwordForm.current} next={passwordForm.next}
+        saving={passwordForm.saving} error={passwordForm.error} success={passwordForm.success}
+        onCurrentInput={event => { passwordForm.current = (event.target as HTMLInputElement).value; handle.update() }}
+        onNextInput={event => { passwordForm.next = (event.target as HTMLInputElement).value; handle.update() }}
+        onSave={savePassword} />,
+      llm: isAdmin ? <LlmPane config={llmConfig}
+        onApiKeyInput={event => { llmConfig.api_key = (event.target as HTMLInputElement).value; handle.update() }}
+        onBaseUrlInput={event => { llmConfig.base_url = (event.target as HTMLInputElement).value; handle.update() }}
+        onModelChange={model => { llmConfig.model = model; llmConfig.success = null; handle.update() }}
+        onSave={saveLlmConfig} onClear={clearLlmKey} /> : null,
+    }
+    let tabs = NAV_ITEMS.filter(item => !item.adminOnly || isAdmin)
+      .map(item => ({ ...item, icon: <Icon name={item.icon} size={20} />, content: content[item.id] }))
+    return <Dialog id="settings-modal" title={SHELL_COPY.settings} layout="settings" opener={handle.props.opener}
+      onClose={close}>
+      {tabs.length ? <Tabs id="settings" label="Settings sections" tabs={tabs} sidebar />
+        : <p role="status" className="text-oai-web-body-sm text-oai-text-secondary">No matching settings</p>}
+    </Dialog>
   }
 }

@@ -5,7 +5,8 @@ import type { Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
 import { loginHref } from '../../utils/login-href.ts'
-import { AuthShell, authSubmitClassName } from '../../ui/auth-shell.tsx'
+import { AuthShell } from '../../ui/auth-shell.tsx'
+import { Button, focusOutline } from '../../ui/primitives/button.tsx'
 import { Document } from '../../ui/document.tsx'
 import { FormField } from '../../ui/form-field.tsx'
 
@@ -36,14 +37,14 @@ export function RegisterPage(handle: Handle<RegisterPageProps>) {
               Already registered?{' '}
               <a
                 href={loginHref()}
-                className="font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
+                className={`font-semibold text-oai-text-primary underline-offset-2 hover:underline ${focusOutline}`}
               >
                 Sign in
               </a>
             </>
           }
         >
-          <form method="post" action={action} className="flex flex-col gap-4">
+          <form method="post" action={action} className="grid gap-oai-8">
             <FormField
               id="name"
               name="name"
@@ -71,9 +72,9 @@ export function RegisterPage(handle: Handle<RegisterPageProps>) {
               error={fieldErrors?.password}
               hint="At least 8 characters."
             />
-            <button type="submit" className={authSubmitClassName}>
+            <Button type="submit" variant="primary" size="lg">
               Create account
-            </button>
+            </Button>
           </form>
         </AuthShell>
       </Document>

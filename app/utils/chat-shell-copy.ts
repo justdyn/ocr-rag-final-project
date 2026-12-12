@@ -65,4 +65,12 @@ export const SHELL_COPY = {
   spjDraftAction: 'Draft SPJ',
   // SPJ Review low confidence (Phase C / FR-10)
   spjReviewLowConfidence: 'Confidence below threshold — cannot confirm or download.',
+  filePreviewErrors: {
+    401: 'Sign in to preview this file.',
+    404: 'This file is unavailable in this conversation.',
+    413: 'This file is too large to preview. Download it to open it.',
+    415: 'This file type cannot be previewed. Download it to open it.',
+    422: 'This file could not be read. Download it to open it.',
+    502: 'Preview service is unavailable. Try again.',
+  },
 } as const

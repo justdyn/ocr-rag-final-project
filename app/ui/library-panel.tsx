@@ -32,30 +32,12 @@ import {
 } from '../utils/file-upload-client.ts'
 import { Icon } from './icons.tsx'
 import { renderLibraryTableFooter } from './library/library-table-footer.tsx'
-import {
-  libraryActivityStyle,
-  libraryEmptyStyle,
-  libraryFileIconStyle,
-  libraryFilenameStyle,
-  libraryHeaderRowStyle,
-  libraryHiddenInputStyle,
-  libraryMenuItemStyle,
-  libraryMenuStyle,
-  libraryMoreButtonStyle,
-  libraryNameCellStyle,
-  libraryNewButtonStyle,
-  libraryNoticeStyle,
-  libraryRootStyle,
-  libraryRowStyle,
-  librarySearchInputStyle,
-  librarySearchWrapStyle,
-  libraryStatusStyle,
-  libraryTabActiveStyle,
-  libraryTableStyle,
-  libraryTabsStyle,
-  libraryTabStyle,
-  libraryToolbarStyle,
-} from './styles/library/library-styles.ts'
+import { Alert } from './primitives/alert.tsx'
+import { Button } from './primitives/button.tsx'
+import { FileTypeTile, type FileArtifactKind } from './primitives/file-artifact-card.tsx'
+import { SearchField } from './primitives/search-field.tsx'
+import { Menu } from './primitives/menu.tsx'
+import { LibraryFilter } from './library/library-filter.tsx'
 
 export interface LibraryPanelProps extends SerializableProps {
   initialPage?: FileListPage
@@ -63,13 +45,6 @@ export interface LibraryPanelProps extends SerializableProps {
 
 const SEARCH_DEBOUNCE_MS = 300
 const DEFAULT_LIMIT = 10
-
-function kindLabel(kind: ReturnType<typeof libraryFileKind>): string {
-  if (kind === 'pdf') return 'PDF'
-  if (kind === 'doc') return 'DOC'
-  if (kind === 'image') return 'IMG'
-  return 'FILE'
-}
 
 function emptyCopy(tab: LibraryFileType): string {
   if (tab === 'images') return SHELL_COPY.libraryEmptyImages
@@ -88,7 +63,6 @@ export const LibraryPanel = clientEntry(
     let query = ''
     let tab: LibraryFileType = 'all'
     let loading = false
-    let menuFileId: string | null = null
     let notice: string | null = null
     let uploading = false
     let fileInputEl: HTMLInputElement | null = null
@@ -226,7 +200,6 @@ export const LibraryPanel = clientEntry(
       if (typeof window !== 'undefined' && !window.confirm(SHELL_COPY.libraryDeleteConfirm)) {
         return
       }
-      menuFileId = null
       let ok = (await deleteLibraryFile(fileId)).ok
       if (!ok) {
         notice = 'Could not delete file.'
@@ -237,7 +210,6 @@ export const LibraryPanel = clientEntry(
     }
 
     async function onAddToChat(file: FileRecord) {
-      menuFileId = null
       if (file.status !== 'ready') {
         notice = 'Wait until the file finishes processing.'
         handle.update()
@@ -280,6 +252,7 @@ export const LibraryPanel = clientEntry(
       if (next === tab) return
       tab = next
       page = 1
+      handle.update()
       void reload({ page: 1, tab: next })
     }
 
@@ -298,39 +271,19 @@ export const LibraryPanel = clientEntry(
     return () => {
       let showEmpty = !loading && items.length === 0
       return (
-        <div mix={libraryRootStyle} data-library-panel="">
-          <div mix={libraryToolbarStyle}>
-            <label mix={librarySearchWrapStyle}>
-              <Icon name="Search" size={16} />
-              <input
-                type="search"
-                name="library-search"
-                placeholder={SHELL_COPY.librarySearchPlaceholder}
-                value={query}
-                aria-label={SHELL_COPY.librarySearchPlaceholder}
-                mix={[
-                  librarySearchInputStyle,
-                  on('input', (event) => {
-                    onSearchInput((event.currentTarget as HTMLInputElement).value)
-                  }),
-                ]}
-              />
-            </label>
-            <button
-              type="button"
-              disabled={uploading}
-              mix={[
-                libraryNewButtonStyle,
-                on('click', () => fileInputEl?.click()),
-              ]}
-            >
-              {SHELL_COPY.libraryNew}
+        <div className="grid w-full gap-oai-8 text-oai-text-primary" data-library-panel="">
+          <div data-library-search-row="" className="flex h-9 min-w-0 items-center gap-3">
+            <SearchField id="library-search" name="library-search" value={query}
+              placeholder={SHELL_COPY.librarySearchPlaceholder} label={SHELL_COPY.librarySearchPlaceholder}
+              className="max-w-90 flex-1" onInput={onSearchInput} />
+            <button type="button" data-library-new="" disabled={uploading} mix={on('click', () => fileInputEl?.click())}
+              className="inline-flex h-9 w-[73.5px] shrink-0 items-center gap-[6px] rounded-oai-full bg-oai-black-primary ps-[12.8px] pe-[12.8px] text-[14px] leading-[18px] font-medium text-white disabled:opacity-45">
+              {SHELL_COPY.libraryNew}<Icon name="ChevronDown" size={16} />
             </button>
             <input
               type="file"
-              multiple
+              multiple hidden
               mix={[
-                libraryHiddenInputStyle,
                 ref((node) => {
                   fileInputEl = node as HTMLInputElement | null
                 }),
@@ -341,130 +294,62 @@ export const LibraryPanel = clientEntry(
             />
           </div>
 
-          <div mix={libraryTabsStyle} role="tablist" aria-label="Library filters">
-            {(
-              [
-                ['all', SHELL_COPY.libraryTabAll],
-                ['images', SHELL_COPY.libraryTabImages],
-                ['documents', SHELL_COPY.libraryTabDocuments],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                mix={[
-                  libraryTabStyle,
-                  tab === id ? libraryTabActiveStyle : undefined,
-                  on('click', () => {
-                    setTab(id)
-                  }),
-                ]}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <LibraryFilter value={tab} onChange={setTab} />
 
-          {notice ? <p mix={libraryNoticeStyle}>{notice}</p> : null}
+          {notice ? <Alert tone={notice === SHELL_COPY.libraryAttachOk ? "success" : "error"} title={notice} /> : null}
 
+          <div className="min-h-64">
           {showEmpty ? (
-            <p mix={libraryEmptyStyle}>{emptyCopy(tab)}</p>
+            <p className="p-oai-12 text-center text-oai-web-body-sm text-oai-text-secondary">{emptyCopy(tab)}</p>
           ) : (
-            <div mix={libraryTableStyle} role="table" aria-busy={loading ? 'true' : undefined}>
-              <div mix={libraryHeaderRowStyle} role="row">
+            <div className="min-w-0 rounded-oai-lg border border-oai-border bg-oai-bg-primary transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-out)] data-[loading=true]:opacity-60 motion-reduce:transition-none" role="table" aria-busy={loading ? 'true' : undefined} data-loading={loading ? 'true' : 'false'}>
+              <div className="grid grid-cols-[minmax(0,1fr)_2.25rem] items-center gap-oai-6 rounded-t-oai-lg border-b border-oai-border bg-oai-bg-tertiary px-oai-6 py-oai-4 text-oai-web-label-sm text-oai-text-secondary md:grid-cols-[minmax(0,1fr)_10rem_2.25rem]" role="row">
                 <span role="columnheader">{SHELL_COPY.libraryColName}</span>
-                <span role="columnheader">{SHELL_COPY.libraryColActivity}</span>
+                <span className="hidden md:block" role="columnheader">{SHELL_COPY.libraryColActivity}</span>
                 <span role="columnheader" />
               </div>
               {loading && items.length === 0 ? (
-                <p mix={libraryEmptyStyle}>{SHELL_COPY.libraryLoading}</p>
+                <p className="p-oai-12 text-center text-oai-web-body-sm text-oai-text-secondary">{SHELL_COPY.libraryLoading}</p>
               ) : (
                 items.map((file) => {
                   let kind = libraryFileKind(file)
+                  let extension = file.filename.split('.').at(-1)?.toLowerCase()
+                  const artifactKind: FileArtifactKind | undefined =
+                    extension === 'xlsx' ? 'xlsx' : kind === 'doc' ? 'docx' : kind === 'pdf' ? 'pdf' : undefined
                   let note = statusNote(file)
-                  let open = menuFileId === file.id
                   return (
                     <div
                       key={file.id}
                       data-library-row=""
                       role="row"
-                      mix={libraryRowStyle}
+                      className="grid grid-cols-[minmax(0,1fr)_2.25rem] items-center gap-oai-6 border-b border-oai-border px-oai-6 py-oai-6 hover:bg-oai-bg-tertiary focus-within:bg-oai-bg-tertiary md:grid-cols-[minmax(0,1fr)_10rem_2.25rem]"
                     >
-                      <div mix={libraryNameCellStyle} role="cell">
-                        <span mix={libraryFileIconStyle} data-kind={kind}>
-                          {kindLabel(kind)}
-                        </span>
+                      <div className="flex min-w-0 items-center gap-oai-6 [&>div]:min-w-0" role="cell">
+                        {kind === 'image' ? <img src={contentHref(file.id)} alt="" loading="lazy"
+                          className="size-oai-20 shrink-0 rounded-oai-md bg-oai-bg-tertiary object-cover" />
+                        : artifactKind ? <FileTypeTile kind={artifactKind} />
+                        : <span className="grid size-oai-20 shrink-0 place-items-center rounded-oai-md bg-oai-bg-tertiary">
+                          <Icon name="FileDocument" size={20} />
+                        </span>}
                         <div>
-                          <p mix={libraryFilenameStyle}>{file.filename}</p>
-                          {note ? <p mix={libraryStatusStyle}>{note}</p> : null}
+                          <p className="truncate text-oai-web-body-sm font-semibold">{file.filename}</p>
+                          {note ? <p className="text-oai-web-caption text-oai-text-secondary">{note}</p> : null}
                         </div>
                       </div>
-                      <p mix={libraryActivityStyle} role="cell">
+                      <p className="hidden text-oai-web-body-sm text-oai-text-secondary md:block" role="cell">
                         {formatLibraryActivity(file.updated_at)}
                       </p>
-                      <button
-                        type="button"
-                        aria-label="File actions"
-                        aria-expanded={open}
-                        mix={[
-                          libraryMoreButtonStyle,
-                          on('click', (event) => {
-                            event.stopPropagation()
-                            menuFileId = open ? null : file.id
-                            handle.update()
-                          }),
-                        ]}
-                      >
-                        <Icon name="DotsHorizontal" size={16} />
-                      </button>
-                      {open ? (
-                        <div mix={libraryMenuStyle} role="menu">
-                          <a
-                            href={contentHref(file.id)}
-                            target="_blank"
-                            rel="noreferrer"
-                            role="menuitem"
-                            mix={libraryMenuItemStyle}
-                          >
-                            {SHELL_COPY.libraryPreview}
-                          </a>
-                          <a
-                            href={contentHref(file.id)}
-                            download={file.filename}
-                            role="menuitem"
-                            mix={libraryMenuItemStyle}
-                          >
-                            {SHELL_COPY.libraryDownload}
-                          </a>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            mix={[
-                              libraryMenuItemStyle,
-                              on('click', () => {
-                                void onAddToChat(file)
-                              }),
-                            ]}
-                          >
-                            {SHELL_COPY.libraryAddToChat}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            data-danger="true"
-                            mix={[
-                              libraryMenuItemStyle,
-                              on('click', () => {
-                                void onDelete(file.id)
-                              }),
-                            ]}
-                          >
-                            {SHELL_COPY.libraryDelete}
-                          </button>
-                        </div>
-                      ) : null}
+                      <div role="cell">
+                        <Menu id={`library-file-${file.id}`} label={`File actions for ${file.filename}`}
+                          triggerClassName="grid size-9 place-items-center rounded-oai-full hover:bg-oai-bg-secondary"
+                          triggerContent={<Icon name="DotsHorizontal" size={16} />}
+                          items={[
+                            { label: SHELL_COPY.libraryPreview, href: contentHref(file.id), newTab: true },
+                            { label: SHELL_COPY.libraryDownload, href: contentHref(file.id), download: file.filename },
+                            { label: SHELL_COPY.libraryAddToChat, onSelect: () => { void onAddToChat(file) } },
+                            { label: SHELL_COPY.libraryDelete, onSelect: () => { void onDelete(file.id) } },
+                          ]} />
+                      </div>
                     </div>
                   )
                 })
@@ -486,6 +371,7 @@ export const LibraryPanel = clientEntry(
               })}
             </div>
           )}
+          </div>
         </div>
       )
     }

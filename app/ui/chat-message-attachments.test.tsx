@@ -95,6 +95,36 @@ let imageAtt: ChatAttachment = {
 }
 
 describe('ChatMessageAttachments — lightbox behavior', () => {
+  it('opens Office and PDF artifacts in the reviewer with separate downloads', async () => {
+    let view = render(<ChatMessageAttachments attachments={[
+      { ...imageAtt, file_id: 'sheet', filename: 'Budget_sheet.xlsx', content_type: null },
+      { ...imageAtt, file_id: 'doc', filename: 'Draft.docx', content_type: null },
+      { ...imageAtt, file_id: 'pdf', filename: 'Receipt.pdf', content_type: 'application/pdf' },
+    ]} />)
+    let opened: unknown[] = []
+    function capture(event: Event) { opened.push((event as CustomEvent).detail) }
+    window.addEventListener('file-reviewer:open', capture)
+    try {
+      let sheet = view.$('button[aria-label="Open Budget sheet"]')!
+      let doc = view.$('button[aria-label="Open Draft"]')!
+      let pdf = view.$('button[aria-label="Open Receipt"]')!
+      await view.act(() => click(sheet))
+      await view.act(() => click(doc))
+      await view.act(() => click(pdf))
+      assert.deepEqual(opened, [
+        { id: 'sheet', trigger: sheet, pointer: false },
+        { id: 'doc', trigger: doc, pointer: false },
+        { id: 'pdf', trigger: pdf, pointer: false },
+      ])
+      assert.equal(view.$('button[aria-label^="Preview"]'), null)
+      assert.equal(pdf?.nextElementSibling?.getAttribute('aria-label'), 'Download Receipt.pdf')
+      assert.equal(pdf?.nextElementSibling?.getAttribute('href'), '/files/pdf/content')
+    } finally {
+      window.removeEventListener('file-reviewer:open', capture)
+      view.cleanup()
+    }
+  })
+
   it('opens on thumb click, closes on dismiss, reopens on a second click', async () => {
     let view = render(<ChatMessageAttachments attachments={[imageAtt]} />)
     let isOpen = () =>

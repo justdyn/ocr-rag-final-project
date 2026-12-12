@@ -6,12 +6,14 @@ import { loadChatShellServerContext } from '../data/shell-context.ts'
 import { logoutUser } from '../data/auth.ts'
 import { getAccessToken, clearAccessToken } from '../middleware/session.ts'
 import { HomePage } from './home-page.tsx'
+import { renderGallery } from './ui-gallery.server.tsx'
 import { routes } from '../routes.ts'
 import { loginHref } from '../utils/login-href.ts'
 import { homeGreeting } from '../utils/home-greeting.ts'
 
 export default createController(routes, {
   actions: {
+    uiGallery: renderGallery,
     async assets(context) {
       return (
         (await assetServer.fetch(context.request)) ?? new Response('Not Found', { status: 404 })

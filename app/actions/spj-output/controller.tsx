@@ -25,7 +25,7 @@ export default createController(routes.spjOutput, {
       }
     },
 
-    async file({ session, params }) {
+    async file({ session, params, url }) {
       let auth = requireAuthFromSession(session, routes.home.href())
       if (auth instanceof Response) return auth
       if (!kinds.has(params.kind)) return Response.json({ error: 'Output file not found.' }, { status: 404 })
@@ -35,6 +35,11 @@ export default createController(routes.spjOutput, {
         for (let name of forwardedHeaders) {
           let value = upstream.headers.get(name)
           if (value) headers.set(name, value)
+        }
+        if (params.kind === 'pdf' && upstream.ok && headers.get('Content-Type') === 'application/pdf' &&
+            url.searchParams.get('inline') === '1') {
+          let disposition = headers.get('Content-Disposition') ?? 'attachment'
+          headers.set('Content-Disposition', disposition.replace(/^attachment(?=;|$)/i, 'inline'))
         }
         return new Response(upstream.body, { status: upstream.status, headers })
       } catch (error) {

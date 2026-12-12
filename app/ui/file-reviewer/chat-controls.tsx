@@ -1,0 +1,236 @@
+import { on, ref, type Handle, type RemixNode } from 'remix/component'
+import { Icon } from '../icons.tsx'
+import { focusOutline } from '../primitives/button.tsx'
+import { animate, prefersReducedMotion } from '../../utils/motion.ts'
+import { clampCardOffset, positionCard, type Offset } from '../../utils/floating-position.ts'
+import { motionSeconds, reviewerEase } from './reviewer-motion.ts'
+
+type Mode = 'none'|'split'|'full'|'full-chat'|'sheet-chat'
+export type ChatReviewerControlsProps = { mode: Mode; setMode:(mode:Mode)=>void; title:string; mobile?:boolean; fileId:string; conversationId:string; renderChat?: (minimize: (event: MouseEvent) => void) => RemixNode }
+const names = { 'bottom-center': 'bottom center', 'bottom-left': 'bottom left', 'bottom-right': 'bottom right', 'top-center': 'top center' } as const
+
+export function ChatReviewerControls(handle: Handle<ChatReviewerControlsProps>) {
+  let offset: Offset = { x: 0, y: 0 }, menuOpen = false, announcement = '', priorKey = '', drag: { id:number; x:number; y:number; geometry: NonNullable<ReturnType<typeof boundsFor>>; start:Offset; nodes:HTMLElement[] } | null = null
+  let frame = 0, pending: Offset | null = null, sheetStart: { y:number; height:number; time:number; sheet:HTMLElement } | null = null
+  let observer: ResizeObserver | null = null
+  let motion: { node: HTMLElement; controls: { stop(): void; then(onfulfilled: () => void): Promise<void> } }[] = [], motionGeneration = 0
+  let closing = false
+  let sheetButton: HTMLButtonElement | null = null, skipSheetClick = false
+  handle.signal.addEventListener('abort', () => {
+    stopMotion()
+    observer?.disconnect()
+    if (frame) cancelAnimationFrame(frame)
+  }, { once: true })
+  function cardNodes() { return [document.querySelector<HTMLElement>('[data-chat-column]'), document.querySelector<HTMLElement>('[data-floating-chat]')].filter((node): node is HTMLElement => !!node) }
+  function hostNode() { return document.querySelector<HTMLElement>('[data-chat-host]') }
+  function paint(next: Offset) {
+    for (let node of cardNodes()) {
+      if(handle.props.mode==='full-chat'){
+        node.style.setProperty('--reviewer-chat-x',`${next.x}px`)
+        node.style.setProperty('--reviewer-chat-y',`${next.y}px`)
+      } else {
+        node.style.removeProperty('--reviewer-chat-x')
+        node.style.removeProperty('--reviewer-chat-y')
+      }
+    }
+  }
+  function boundsFor() {
+    const host = hostNode(), card = document.querySelector<HTMLElement>('[data-chat-column]')
+    if (!host || !card || handle.props.mode !== 'full-chat' || !card.offsetHeight) return null
+    const style = getComputedStyle(host)
+    // Offsets describe layout even while the card is translating or scaling.
+    return {
+      card: { left: card.offsetLeft - card.offsetWidth / 2, top: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight },
+      bounds: { left: 0, top: 0, width: host.clientWidth, height: host.clientHeight },
+      top: parseFloat(style.getPropertyValue('--reviewer-top-chrome')),
+      bottom: parseFloat(style.getPropertyValue('--reviewer-bottom-chrome')),
+    }
+  }
+  function clamp(next: Offset, geometry: NonNullable<ReturnType<typeof boundsFor>>) {
+    return clampCardOffset(next, geometry.card, geometry.bounds, 48, geometry.top, geometry.bottom)
+  }
+  function translation(x: number, y: number) { return `translate(${x}px, ${y}px)` }
+  function commit(next: Offset, label?: string) { offset = next; paint(offset); if (label) announcement = `Chat moved to ${label}`; handle.update() }
+  function clearMotionStyles(node: HTMLElement) { node.style.removeProperty('opacity');node.style.removeProperty('transform') }
+  function animateReviewer(node: HTMLElement, keyframes: Parameters<typeof animate>[1], options: Parameters<typeof animate>[2]) {
+    let controls=animate(node,keyframes,options)
+    motion.push({node,controls})
+    return controls
+  }
+  function finishMotion(generation: number, done?: () => void) {
+    requestAnimationFrame(()=>{
+      if(generation!==motionGeneration)return
+      for(let animation of motion)clearMotionStyles(animation.node)
+      motion=[]
+      done?.()
+    })
+  }
+  function stopMotion() { motionGeneration++;for (let animation of motion){animation.controls.stop();clearMotionStyles(animation.node)} motion=[] }
+  function morph(expand: boolean) {
+    const nodes = cardNodes()
+    const visuals = nodes.map(node => {
+      const style = getComputedStyle(node)
+      return { transform: style.transform, opacity: Number(style.opacity) }
+    })
+    const wasAnimating = motion.length > 0
+    stopMotion()
+    const generation = motionGeneration
+    const animations = nodes.map((node, index) => {
+      const rect = node.getBoundingClientRect()
+      const collapsed = translation(innerWidth - 46 - rect.left - rect.width / 2, innerHeight - 46 - rect.top - rect.height / 2)
+        + ` scale(${44 / rect.width}, ${44 / rect.height})`
+      const neutral = 'translate(0px, 0px) scale(1, 1)'
+      const from = wasAnimating ? visuals[index]! : { transform: expand ? collapsed : neutral, opacity: expand ? 0 : 1 }
+      node.style.transform = from.transform
+      node.style.opacity = String(from.opacity)
+      return animateReviewer(node, {
+        transform: [from.transform, expand ? neutral : collapsed],
+        opacity: [from.opacity, expand ? 1 : 0],
+      }, { duration: motionSeconds('base'), ease: reviewerEase })
+    })
+    void Promise.all(animations).then(() => finishMotion(generation, () => {
+      if (!expand) minimize()
+    }))
+  }
+  function minimize() {
+    closing = false
+    handle.props.setMode('full')
+    handle.queueTask(() => document.querySelector<HTMLElement>('[aria-label="Open chat"]')?.focus())
+  }
+  function toggleCard(event: MouseEvent) {
+    if (event.detail === 0 || prefersReducedMotion()) { stopMotion(); minimize(); return }
+    closing = !closing
+    morph(!closing)
+    handle.update()
+  }
+  function toggleChat(event: MouseEvent) {
+    if (handle.props.mode === 'sheet-chat') closeSheet()
+    else toggleCard(event)
+  }
+  function openChat(event: MouseEvent) {
+    const shouldAnimate = event.detail > 0 && !prefersReducedMotion()
+    if (closing) {
+      closing = false
+      if (shouldAnimate) morph(true)
+      else stopMotion()
+      handle.update()
+      handle.queueTask(() => document.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')?.focus({ preventScroll: true }))
+      return
+    }
+    stopMotion()
+    if (shouldAnimate && !handle.props.mobile) hostNode()?.setAttribute('data-card-opening', '')
+    handle.props.setMode(handle.props.mobile ? 'sheet-chat' : 'full-chat')
+    handle.queueTask(() => {
+      const card = cardNodes()[0]
+      if (card && !handle.props.mobile) {
+        onResize()
+        if (shouldAnimate) morph(true)
+      } else if (card && shouldAnimate) {
+        const generation = motionGeneration
+        const animations = [animateReviewer(card, { transform: ['translateY(100%)', 'translateY(0)'] }, { duration: motionSeconds('base'), ease: reviewerEase })]
+        const backdrop = document.querySelector<HTMLElement>('[data-sheet-backdrop]')
+        if (backdrop) animations.push(animateReviewer(backdrop, { opacity: [0, 1] }, { duration: motionSeconds('base'), ease: reviewerEase }))
+        void Promise.all(animations).then(() => finishMotion(generation))
+      }
+      hostNode()?.removeAttribute('data-card-opening')
+      document.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')?.focus({ preventScroll: true })
+    })
+  }
+  function closeSheet() { stopMotion();if(!prefersReducedMotion()){let sheet=document.querySelector<HTMLElement>('[data-chat-column]');if(sheet){let generation=motionGeneration,from=getComputedStyle(sheet).transform,anim=animateReviewer(sheet,{transform:[from,'translateY(100%)']},{duration:motionSeconds('base'),ease:reviewerEase});void anim.then(()=>finishMotion(generation,()=>{handle.props.setMode('full');handle.queueTask(()=>document.querySelector<HTMLElement>('[aria-label="Open chat"]')?.focus())}));return}}handle.props.setMode('full');handle.queueTask(()=>document.querySelector<HTMLElement>('[aria-label="Open chat"]')?.focus()) }
+  function onSheetPointerDown(event:PointerEvent) { let sheet=document.querySelector<HTMLElement>('[data-chat-column]');if(!sheet)return;sheetStart={y:event.clientY,height:sheet.getBoundingClientRect().height,time:performance.now(),sheet};(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId) }
+  function onSheetPointerMove(event:PointerEvent) { if(sheetStart)sheetStart.sheet.style.transform=`translateY(${Math.max(0,event.clientY-sheetStart.y)}px)` }
+  function onSheetPointerUp(event:PointerEvent) { if(!sheetStart)return;let {sheet,y,height,time}=sheetStart,delta=event.clientY-y,fast=delta/(performance.now()-time)*1000>500,threshold=delta>height*.25;sheetStart=null;if(threshold||fast){skipSheetClick=true;closeSheet()}else sheet.style.transform='translateY(0)'; }
+  function onSheetPointerCancel() { if(sheetStart){sheetStart.sheet.style.transform='translateY(0)';sheetStart=null} }
+  function onPointerDown(event: PointerEvent) {
+    const target = event.target as Element
+    if (!event.isPrimary || event.button !== 0 || drag || closing ||
+        target.closest('button, [role="menu"]')) return
+    const geometry = boundsFor()
+    if (!geometry) return
+    stopMotion()
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, geometry, start: offset, nodes: cardNodes() }
+    const header = event.currentTarget as HTMLElement
+    header.setPointerCapture(event.pointerId)
+    header.dataset.dragging = ''
+  }
+  function dragTarget(event: PointerEvent, active: NonNullable<typeof drag>) {
+    const raw = { x: active.start.x + event.clientX - active.x, y: active.start.y + event.clientY - active.y }
+    return { raw, limited: clamp(raw, active.geometry) }
+  }
+  let drawn: Offset | null = null
+  function onPointerMove(event: PointerEvent) {
+    if (!drag || drag.id !== event.pointerId) return
+    pending = dragTarget(event, drag).limited
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0
+      if (!drag || !pending) return
+      drawn = pending
+      for (const node of drag.nodes) node.style.transform = translation(pending.x - drag.start.x, pending.y - drag.start.y)
+    })
+  }
+  function finishDrag(event: PointerEvent, commitPosition: boolean) {
+    if (!drag || drag.id !== event.pointerId) return
+    const { raw, limited } = dragTarget(event, drag)
+    const { nodes } = drag
+    drag = null
+    cancelAnimationFrame(frame)
+    frame = 0
+    const last = drawn
+    pending = drawn = null
+    delete (event.currentTarget as HTMLElement).dataset.dragging
+    if (commitPosition) offset = limited
+    for (const node of nodes) node.style.removeProperty('transform')
+    onResize()
+    if (commitPosition && last && (limited.x !== raw.x || limited.y !== raw.y) &&
+        (last.x !== offset.x || last.y !== offset.y) && !prefersReducedMotion()) {
+      const generation = motionGeneration
+      const animations = nodes.map(node => animateReviewer(node, {
+        transform: [translation(last.x - offset.x, last.y - offset.y), 'translate(0px, 0px)'],
+      }, { duration: motionSeconds('fast'), ease: reviewerEase }))
+      void Promise.all(animations).then(() => finishMotion(generation))
+    }
+    handle.update()
+  }
+  function onResize() {
+    if (drag) return
+    const geometry = boundsFor()
+    if (geometry) paint(offset = clamp(offset, geometry))
+  }
+  return () => {
+    let { mode,title,mobile=false,fileId,conversationId }=handle.props
+    let identity=`${fileId}:${conversationId}`
+    if(identity!==priorKey){priorKey=identity;offset={x:0,y:0};announcement='';menuOpen=false;closing=false;handle.queueTask(()=>{stopMotion();onResize()})}
+    if (mode === 'full-chat' && !observer && typeof ResizeObserver !== 'undefined') {
+      handle.queueTask(() => {
+        const host = hostNode()
+        if (observer || !host) return
+        observer = new ResizeObserver(onResize)
+        observer.observe(host)
+      })
+    }
+    return <>
+      {handle.props.renderChat?.(toggleChat)}
+      {mode==='full' || closing ? <button type="button" aria-label="Open chat" mix={on<HTMLButtonElement,'click'>('click',openChat)} className="fixed bottom-6 right-6 z-40 grid size-11 place-items-center rounded-full border border-oai-border bg-white text-oai-text-primary shadow-oai-01 focus-visible:outline-2 focus-visible:outline-oai-selected"><Icon name="Chat" size={20}/></button> : null}
+      {mode==='full-chat' ? <div data-floating-chat="" mix={[on<HTMLElement, 'pointerdown'>('pointerdown', onPointerDown), on<HTMLElement, 'pointermove'>('pointermove', onPointerMove), on<HTMLElement, 'pointerup'>('pointerup', event => finishDrag(event, true)), on<HTMLElement, 'pointercancel'>('pointercancel', event => finishDrag(event, false)), on<HTMLElement, 'lostpointercapture'>('lostpointercapture', event => finishDrag(event, false))]} style={{'--reviewer-chat-x':`${offset.x}px`,'--reviewer-chat-y':`${offset.y}px`}} className="absolute z-[32] flex h-12 w-[min(700px,calc(100%-48px))] items-center rounded-t-[20px] border border-oai-border bg-oai-bg-primary px-3">
+        <header className="flex h-12 min-w-0 flex-1 items-center gap-2 px-1">
+          <MinimizeChat onClick={toggleChat} />
+          <strong id="reviewer-chat-title" className="min-w-0 flex-1 truncate text-oai-label-sm">{title}</strong>
+          <div className="relative"><button type="button" data-move-handle="" aria-label="Move chat" aria-haspopup="menu" aria-expanded={menuOpen} aria-controls="chat-position-menu" mix={[on('click',()=>{menuOpen=!menuOpen;handle.update()}),on('keydown',(event)=>{let e=event as KeyboardEvent;if(e.key.startsWith('Arrow')){e.preventDefault();let step=e.shiftKey?64:16,dx=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0,dy=e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0;let r=boundsFor();if(r)commit(clamp({x:offset.x+dx,y:offset.y+dy},r),`x ${offset.x+dx}, y ${offset.y+dy}`)}})]} className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-oai-text-tertiary focus-visible:outline-2"><Icon name="DotsVertical" size={20}/></button>
+            {menuOpen?<div id="chat-position-menu" role="menu" aria-label="Chat position" className="absolute right-0 top-full z-50 mt-1 grid min-w-48 gap-1 rounded-xl border border-oai-border bg-oai-bg-primary p-1 shadow-oai-01">
+              {(['bottom-center','bottom-left','bottom-right','top-center'] as const).map((position)=><button type="button" role="menuitem" key={position} mix={on('click',()=>{let r=boundsFor();if(r)commit(positionCard(position,r.card,r.bounds,r.top,r.bottom),names[position]);menuOpen=false;handle.update()})} className="rounded-lg px-3 py-2 text-left text-sm hover:bg-oai-bg-tertiary">Move to {names[position]}</button>)}
+              <button type="button" role="menuitem" mix={on('click',()=>{offset={x:0,y:0};paint(offset);announcement='Chat position reset';menuOpen=false;handle.update()})} className="rounded-lg px-3 py-2 text-left text-sm hover:bg-oai-bg-tertiary">Reset position</button>
+            </div>:null}
+          </div>
+        </header>
+      </div> : null}
+      {mode==='sheet-chat' ? <><button type="button" data-sheet-backdrop="" aria-label="Close chat" tabIndex={-1} className="fixed inset-0 z-40 bg-black/30 opacity-100" mix={on('click',()=>{if(skipSheetClick){skipSheetClick=false;return}closeSheet()})}/><button type="button" data-sheet-close="" aria-label="Close chat" mix={[ref((node)=>{if(sheetButton){sheetButton.removeEventListener('pointerdown',onSheetPointerDown);sheetButton.removeEventListener('pointermove',onSheetPointerMove);sheetButton.removeEventListener('pointerup',onSheetPointerUp);sheetButton.removeEventListener('pointercancel',onSheetPointerCancel)}sheetButton=node;if(node){node.addEventListener('pointerdown',onSheetPointerDown);node.addEventListener('pointermove',onSheetPointerMove);node.addEventListener('pointerup',onSheetPointerUp);node.addEventListener('pointercancel',onSheetPointerCancel)}}),on('click',()=>{if(skipSheetClick){skipSheetClick=false;return}closeSheet()})]} style={{top:'calc(15dvh - 16px)',left:'50%'}} className={`fixed z-50 grid h-9 w-11 -translate-x-1/2 touch-none place-items-center rounded-full ${focusOutline}`}><span aria-hidden="true" className="h-[5px] w-9 rounded-full bg-oai-border-heavy"/></button></> : null}
+      <div className="sr-only" aria-live="polite">{announcement}</div>
+    </>
+  }
+}
+
+export function MinimizeChat(handle: Handle<{ onClick: (event: MouseEvent) => void; mobile?: boolean }>) {
+  return () => <button type="button" aria-label="Minimize chat"
+    className={`grid ${handle.props.mobile ? 'size-11' : 'size-9'} shrink-0 place-items-center rounded-full ${focusOutline}`}
+    mix={on<HTMLButtonElement, 'click'>('click', handle.props.onClick)}><Icon name="Minus" size={20} /></button>
+}

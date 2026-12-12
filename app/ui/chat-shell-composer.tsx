@@ -1,3 +1,4 @@
+import { Alert } from './primitives/alert.tsx'
 /**
  * Chat composer: draft, multi-file attach, implicit KB bind (extracted to stay under 500 lines, §2.2).
  * Regular component (not clientEntry) — lives inside ChatShellMainPanel's hydrated tree.
@@ -42,7 +43,6 @@ import { ComposerAttachmentPreview } from './chat-shell/composer-attachment-prev
 import { ComposerAttachmentStrip } from './chat-shell/composer-attachment-strip.tsx'
 import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 import {
-  composerFeedbackStyle,
   composerSectionStyle,
 } from './styles/chat-shell/composer-styles.ts'
 
@@ -459,14 +459,10 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
           ) : null}
         />
         {uploadNotice ? (
-          <p mix={composerFeedbackStyle} role="alert">
-            {uploadNotice.text}
-          </p>
+          <Alert tone="error" title={uploadNotice.text} />
         ) : null}
         {spjDraftNotice ? (
-          <p mix={composerFeedbackStyle} role="alert">
-            {spjDraftNotice.text}
-          </p>
+          <Alert tone="error" title={spjDraftNotice.text} />
         ) : null}
         <ComposerAttachmentPreview preview={previewView} onClose={closePreview} />
       </section>

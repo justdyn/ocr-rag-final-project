@@ -1,3 +1,4 @@
+import { TextInput, Textarea } from './primitives/form-controls.tsx'
 import { css, on } from 'remix/component'
 
 import { routes } from '../routes.ts'
@@ -5,7 +6,7 @@ import { postAddKnowledgeFileJson } from '../utils/composer-knowledge-client.ts'
 import { validateClientUpload } from '../utils/file-errors.ts'
 import { postLibraryUpload } from '../utils/file-upload-client.ts'
 import { photoSlots, type SpjEvidence, type SpjPhotoGroup, type SpjPhotoSlot } from '../utils/spj-photo-roles.ts'
-import { spjReviewDownloadStyle } from './styles/spj/spj-review-styles.ts'
+import { Button } from './primitives/button.tsx'
 
 const details = {
   date: 'Tanggal SPBY',
@@ -33,7 +34,7 @@ const gridStyle = css({
   minInlineSize: 0,
   margin: 0,
   padding: '16px',
-  border: '1px solid var(--home-border)',
+  border: '1px solid var(--color-oai-border-light)',
   borderRadius: '16px',
   '& legend': { paddingInline: '8px', fontSize: '0.9375rem', fontWeight: 600 },
 })
@@ -49,44 +50,37 @@ const fieldsStyle = css({
   '@container (min-width: 448px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
   gap: '20px 16px', alignItems: 'start',
   '& label': { display: 'grid', gap: '8px', minWidth: 0, fontSize: '0.875rem', fontWeight: 500 },
-  '& input:not([type="file"]), & textarea': {
-    width: '100%', boxSizing: 'border-box', minWidth: 0, minHeight: '44px', padding: '10px 12px',
-    border: '1px solid var(--home-border-strong)', borderRadius: '10px',
-    background: 'var(--home-bg)', color: 'var(--home-fg)', font: 'inherit',
-    fontSize: '1rem', fontWeight: 400,
-  },
   '& textarea': { resize: 'vertical' },
   '& [data-wide]': { gridColumn: '1 / -1' },
   '& > button': { justifySelf: 'start' },
-  '& small': { fontSize: '0.8125rem', fontWeight: 400, color: 'var(--home-subtle)' },
-  '& :focus-visible': { outline: '2px solid var(--home-fg)', outlineOffset: '2px' },
+  '& small': { fontSize: '0.8125rem', fontWeight: 400, color: 'var(--color-oai-text-secondary)' },
 })
 
 const photoStyle = css({
   display: 'grid', gap: '8px', minWidth: 0,
   '& a': {
     display: 'grid', gap: '8px', minWidth: 0, padding: '8px', borderRadius: '12px',
-    border: '1px solid var(--home-border)', color: 'inherit', overflowWrap: 'anywhere',
+    border: '1px solid var(--color-oai-border-light)', color: 'inherit', overflowWrap: 'anywhere',
   },
   '& img': {
     display: 'block', width: '100%', aspectRatio: '4 / 3', maxHeight: '192px', objectFit: 'contain',
-    borderRadius: '8px', background: 'var(--home-surface)',
+    borderRadius: '8px', background: 'var(--color-oai-bg-tertiary)',
   },
 })
 
 const fileControlStyle = css({
   position: 'relative', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 10px',
   minHeight: '44px', padding: '6px 8px', borderRadius: '12px', boxSizing: 'border-box',
-  border: '1px solid var(--home-border-strong)', background: 'var(--home-surface)',
+  border: '1px solid var(--color-oai-border-heavy)', background: 'var(--color-oai-bg-tertiary)',
   '& strong': {
-    padding: '5px 12px', borderRadius: '9999px', background: 'var(--home-fg)',
-    color: 'var(--home-bg)', fontWeight: 600,
+    padding: '5px 12px', borderRadius: '9999px', background: 'var(--color-oai-text-primary)',
+    color: 'var(--color-oai-bg-primary)', fontWeight: 600,
   },
   '& input': { position: 'absolute', inset: 0, width: '100%', height: '100%', margin: 0, opacity: 0, cursor: 'pointer' },
   '& input:disabled': { cursor: 'default' },
   '&[data-disabled]': { opacity: 0.6 },
-  '&:focus-within': { outline: '2px solid var(--home-fg)', outlineOffset: '2px' },
-  '@media (hover: hover)': { '&:not([data-disabled]):hover': { borderColor: 'var(--home-fg)' } },
+  '&:focus-within': { outline: '2px solid var(--color-oai-accent-blue)', outlineOffset: '2px' },
+  '@media (hover: hover)': { '&:not([data-disabled]):hover': { borderColor: 'var(--color-oai-text-primary)' } },
 })
 
 export function spjDetailsFromFields(fields: Record<string, unknown>): SpjDetails {
@@ -136,11 +130,11 @@ export function spjPackageFields(props: PackageProps) {
             <legend>Bukti Lampiran {index + 1}</legend>
             <div mix={fieldsStyle}>
               <label>Nama Prodi
-                <input value={group.program ?? props.program ?? ''} maxLength={1000}
+                <TextInput id={`spj-program-${index}`} value={group.program ?? props.program ?? ''} maxLength={1000}
                   mix={on('input', (event) => update('program', event.currentTarget.value))} />
               </label>
               <label>Nama Toko
-                <input value={group.vendor ?? ''} maxLength={1000} placeholder={props.defaultVendor}
+                <TextInput id={`spj-vendor-${index}`} value={group.vendor ?? ''} maxLength={1000} placeholder={props.defaultVendor}
                   mix={on('input', (event) => update('vendor', event.currentTarget.value))} />
               </label>
               {photoSlots.map(([key, label]) => {
@@ -168,26 +162,25 @@ export function spjPackageFields(props: PackageProps) {
                 )
               })}
               <label data-wide="">Keterangan
-                <textarea rows={2} maxLength={1000} disabled={!noteId} value={props.notes?.[noteId ?? ''] ?? ''}
+                <Textarea id={`spj-note-${index}`} rows={2} maxLength={1000} disabled={!noteId} value={props.notes?.[noteId ?? ''] ?? ''}
                   mix={on('input', (event) => {
                     if (noteId) props.onNote(noteId, event.currentTarget.value, group.goods_photo)
                   })} />
                 {!noteId ? <small>Unggah foto untuk mengisi keterangan.</small> : null}
               </label>
               {!disabled && groups.length > 1
-                ? <button data-wide="" type="button" mix={[spjReviewDownloadStyle,
-                    on('click', () => props.onGroups(groups.filter((_, i) => i !== index)))]}>
+                ? <div data-wide=""><Button variant="outline" onClick={() => props.onGroups(groups.filter((_, i) => i !== index))}>
                     Lepas baris {index + 1}
-                  </button>
+                  </Button></div>
                 : null}
             </div>
           </fieldset>
         )
       })}
-      {props.canUpload ? <button type="button" disabled={disabled || groups.length >= 50}
-        mix={[spjReviewDownloadStyle, on('click', () => props.onGroups([...groups, { program: '' }]))]}>
+      {props.canUpload ? <Button variant="outline" disabled={disabled || groups.length >= 50}
+        onClick={() => props.onGroups([...groups, { program: '' }])}>
         Tambah Bukti Lampiran
-      </button> : null}
+      </Button> : null}
     </section>
   )
 }

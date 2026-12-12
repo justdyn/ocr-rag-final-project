@@ -109,12 +109,12 @@ describe('profile BFF', () => {
     assert.match(html, /Profile/)
     assert.match(html, /Dev/)
     assert.match(html, /dev@example\.com/)
-    // Edit page has name form (password moved to Settings modal); no header Edit
+    // Edit page has name form (password moved to Settings modal); the mounted account menu owns its Profile link.
     assert.match(html, /Display name/)
     assert.doesNotMatch(html, /Current password/)
     assert.doesNotMatch(html, /New password/)
     assert.match(html, /Cancel/)
-    assert.doesNotMatch(html, /<a\b[^>]*href="\/profile\/edit"/)
+    assert.match(html, /href="\/profile\/edit"[^>]*role="menuitem"/)
     assert.match(html, /aria-label="Page title"[^>]*>[\s\S]*?Profile/)
   })
 

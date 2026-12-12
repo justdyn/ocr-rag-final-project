@@ -1,7 +1,9 @@
+import { Alert } from './primitives/alert.tsx'
+import { Button } from './primitives/button.tsx'
+import { Textarea } from './primitives/form-controls.tsx'
 import { css, on, type Handle } from 'remix/component'
 
 import { routes } from '../routes.ts'
-import { spjReviewConfirmStyle, spjReviewDownloadStyle } from './styles/spj/spj-review-styles.ts'
 
 type Value = string | number | boolean
 type Proposal = {
@@ -28,14 +30,8 @@ const sectionStyle = css({
   display: 'grid', gap: '12px',
   '& h2, & p, & blockquote': { margin: 0 },
   '& h2': { fontSize: '16px', fontWeight: 600 },
-  '& textarea': {
-    display: 'block', width: '100%', boxSizing: 'border-box', padding: '10px 12px',
-    marginTop: '6px', resize: 'vertical', font: 'inherit', color: 'inherit',
-    background: 'var(--home-bg)', border: '1px solid var(--home-border)', borderRadius: '10px',
-  },
-  '& textarea:focus-visible': { outline: '2px solid var(--home-subtle)', outlineOffset: '2px' },
   '& ol': { display: 'grid', gap: '10px', margin: 0, paddingLeft: '24px' },
-  '& blockquote': { color: 'var(--home-subtle)', fontSize: '13px', overflowWrap: 'anywhere' },
+  '& blockquote': { color: 'var(--color-oai-text-secondary)', fontSize: '13px', overflowWrap: 'anywhere' },
 })
 
 const actionsStyle = css({ display: 'flex', flexWrap: 'wrap', gap: '8px' })
@@ -107,18 +103,18 @@ export function SpjRevisionPanel(handle: Handle<Props>) {
       <form mix={on('submit', (event) => { event.preventDefault(); void suggest() })}>
         <label>
           Instruksi revisi
-          <textarea rows={3} maxLength={2000} required value={instruction}
+          <Textarea id="spj-revision-instruction" rows={3} maxLength={2000} required value={instruction}
             placeholder="Contoh: keluarkan nominal baris 3 karena notanya duplikat."
             disabled={pending || handle.props.blocked}
             mix={on('input', (event) => { instruction = event.currentTarget.value })} />
         </label>
-        <button type="submit" disabled={pending || handle.props.blocked} mix={spjReviewConfirmStyle}>
+        <Button type="submit" variant="primary" disabled={pending || handle.props.blocked}>
           {pending ? 'Memproses…' : 'Minta usulan'}
-        </button>
+        </Button>
       </form>
-      {message ? <p role="status">{message}</p> : null}
+      {message ? <Alert tone="info" title={message} /> : null}
       {proposal ? <>
-        <p role="status">{proposal.message}</p>
+        <Alert tone="info" title={proposal.message} />
         {proposal.changes.length ? <>
           <ol>
             {proposal.changes.map((change) => (
@@ -137,10 +133,10 @@ export function SpjRevisionPanel(handle: Handle<Props>) {
             ))}
           </ol>
           <div mix={actionsStyle}>
-            <button type="button" disabled={pending || handle.props.blocked}
-              mix={[spjReviewConfirmStyle, on('click', () => { void apply() })]}>Terapkan revisi</button>
-            <button type="button" disabled={pending}
-              mix={[spjReviewDownloadStyle, on('click', () => { proposal = null; handle.update() })]}>Tolak usulan</button>
+            <Button variant="primary" disabled={pending || handle.props.blocked}
+              onClick={() => { void apply() }}>Terapkan revisi</Button>
+            <Button variant="outline" disabled={pending}
+              onClick={() => { proposal = null; handle.update() }}>Tolak usulan</Button>
           </div>
         </> : null}
       </> : null}

@@ -1,7 +1,11 @@
+import { ReviewerWidthPreference } from '../ui/file-reviewer/width-preference.tsx'
+import { readReviewerWidth } from '../utils/reviewer-width.ts'
 import * as path from 'node:path'
 
 import { renderWith } from 'remix/middleware/render'
 import { createHtmlResponse } from 'remix/response/html'
+import { SidebarPreference } from '../ui/chat-shell/sidebar-preference.tsx'
+import { readSidebarPref } from '../utils/sidebar-pref.ts'
 import type { RemixNode } from 'remix/component'
 import { renderToStream } from 'remix/component/server'
 
@@ -11,7 +15,8 @@ export function render() {
   return renderWith(
     ({ request }) =>
       function render(node: RemixNode, init?: ResponseInit) {
-        let stream = renderToStream(node, {
+        let sidebar = readSidebarPref(request.headers.get('Cookie'))
+        let stream = renderToStream(<SidebarPreference value={sidebar}><ReviewerWidthPreference width={readReviewerWidth(request.headers.get('Cookie'))}>{node}</ReviewerWidthPreference></SidebarPreference>, {
           signal: request.signal,
           // Server rendering turns client entries into browser module URLs.
           async resolveClientEntry(entryId, component) {

@@ -151,3 +151,15 @@ export async function getFileContent(
     accessToken,
   })
 }
+
+export function getFilePreview(
+  accessToken: string,
+  fileId: string,
+  signal: AbortSignal,
+): Promise<Response> {
+  return backendFetch(`/api/files/${encodeURIComponent(fileId)}/preview`, {
+    method: 'GET',
+    accessToken,
+    signal,
+  })
+}

@@ -1,21 +1,7 @@
-/**
- * Account display helpers + menu body for the chat sidebar (§3.5).
- * Open/close lives in ChatSidebar clientEntry (nested clientEntry does not hydrate).
- * Profile/Help are real links; Settings opens a modal (no route).
- */
 import type { RemixNode } from 'remix/component'
-import { on } from 'remix/component'
 import { routes } from '../../routes.ts'
-import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
 import { userInitials } from '../../utils/user-initials.ts'
-import {
-  accountAvatarStyle,
-  accountMenuHeaderStyle,
-  accountMenuItemStyle,
-  accountMenuLogoutFormStyle,
-  accountNameStyle,
-} from '../styles/chat-shell/sidebar-styles.ts'
-import { Icon } from '../icons.tsx'
+import { accountAvatarStyle } from '../styles/chat-shell/sidebar-styles.ts'
 
 export function accountDisplayName(name: string, email: string): string {
   return name.trim() || email.trim() || 'Account'
@@ -43,71 +29,3 @@ export function accountAvatar(
     </span>
   )
 }
-
-/** Menu body — call as a function from ChatSidebar render, not as `<Component />`. */
-export function accountMenuBody(
-  name: string,
-  email: string,
-  onSettingsClick: () => void,
-  profileImageUrl?: string | null,
-) {
-  let displayName = accountDisplayName(name, email)
-  let initials = accountInitials(name, email)
-
-  return (
-    <>
-      <div mix={accountMenuHeaderStyle}>
-        {accountAvatar(name, email, profileImageUrl)}
-        <span mix={accountNameStyle}>{displayName}</span>
-      </div>
-
-      <a
-        key="profile"
-        href={routes.profile.index.href()}
-        role="menuitem"
-        mix={accountMenuItemStyle}
-      >
-        <Icon name="User" size={16} />
-        {SHELL_COPY.profile}
-      </a>
-
-      <button
-        key="settings"
-        type="button"
-        role="menuitem"
-        mix={[
-          accountMenuItemStyle,
-          on('click', onSettingsClick),
-        ]}
-      >
-        <Icon name="Settings" size={16} />
-        {SHELL_COPY.settings}
-      </button>
-
-      <a
-        key="help"
-        href={routes.help.index.href()}
-        role="menuitem"
-        mix={accountMenuItemStyle}
-      >
-        <Icon name="CircleQuestion" size={16} />
-        {SHELL_COPY.help}
-      </a>
-
-      <form method="post" action={routes.logout.href()} mix={accountMenuLogoutFormStyle}>
-        <button type="submit" role="menuitem" mix={accountMenuItemStyle}>
-          <Icon name="Logout" size={16} />
-          {SHELL_COPY.logOut}
-        </button>
-      </form>
-    </>
-  )
-}
-
-export {
-  accountAvatarStyle,
-  accountMenuStyle,
-  accountNameStyle,
-  accountTriggerStyle,
-  accountWrapStyle,
-} from '../styles/chat-shell/sidebar-styles.ts'

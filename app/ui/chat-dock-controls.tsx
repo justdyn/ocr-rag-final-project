@@ -1,7 +1,7 @@
 /**
  * Always-mounted ↓ fab + generating dots above the composer (prd-chat-viewport CV-4/CV-5).
  */
-import { on, ref, type Handle } from 'remix/component'
+import { ref, type Handle } from 'remix/component'
 
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
 import {
@@ -11,6 +11,7 @@ import {
   scrollFabStyle,
 } from './styles/chat-shell/main-styles.ts'
 import { Icon } from './icons.tsx'
+import { IconButton } from './primitives/button.tsx'
 
 export interface ChatDockControlsProps {
   showScrollFab: boolean
@@ -36,23 +37,22 @@ export function ChatDockControls(handle: Handle<ChatDockControlsProps>) {
 
     return (
       <div mix={dockControlsStyle} data-empty={empty ? 'true' : 'false'}>
-        <button
-          type="button"
-          class="chat-scroll-glass"
+        <IconButton
+          icon={<Icon name="ArrowDown" size={18} />}
+          variant="outline"
+          className="chat-scroll-glass"
           mix={[
             scrollFabStyle,
             ref((node) => {
               onScrollFabRef(node as HTMLElement | null)
             }),
-            on('click', () => onJumpToBottom()),
           ]}
+          onClick={onJumpToBottom}
           data-visible={showScrollFab ? 'true' : 'false'}
           aria-label={SHELL_COPY.scrollToBottom}
           aria-hidden={showScrollFab ? undefined : 'true'}
-          tabindex={showScrollFab ? 0 : -1}
-        >
-          <Icon name="ArrowDown" size={18} />
-        </button>
+          tabIndex={showScrollFab ? 0 : -1}
+        />
         <div
           mix={[
             generatingIndicatorStyle,

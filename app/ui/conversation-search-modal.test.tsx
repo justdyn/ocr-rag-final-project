@@ -37,6 +37,15 @@ for (let key of [
   matches: true,
 })
 
+Object.defineProperties(dom.HTMLElement.prototype, {
+  open: { configurable: true, get(this: HTMLElement) { return this.hasAttribute('open') } },
+  showModal: { configurable: true, value(this: HTMLElement) { this.setAttribute('open', '') } },
+  close: { configurable: true, value(this: HTMLElement) {
+    this.removeAttribute('open')
+    this.dispatchEvent(new dom.Event('close'))
+  } },
+})
+
 class FakeCSSStyleSheet {
   cssRules: { cssText: string }[] = []
   insertRule(rule: string, index = 0): number {
@@ -73,9 +82,18 @@ function rowTitles(root: Element): string[] {
 }
 
 describe('conversation-search-modal component', () => {
+  it('gives the native search field a persistent accessible name', (t) => {
+    let view = render(<ConversationSearchModal {...makeProps()} />)
+    t.after(view.cleanup)
+    let field = view.$('input[type="search"]')
+    let label = view.$('label[for="conversation-search"]')
+    assert.equal(field?.id, 'conversation-search')
+    assert.equal(label?.textContent, 'Search conversations')
+  })
+
   it('empty query shows all rows including Untitled chat fallback', () => {
     let view = render(<ConversationSearchModal {...makeProps()} />)
-    let root = view.$('div')!
+    let root = view.$('dialog')!
     assert.ok(root)
 
     assert.deepEqual(rowTitles(root), [
@@ -90,7 +108,7 @@ describe('conversation-search-modal component', () => {
 
   it('filters titles case-insensitively after debounce', async () => {
     let view = render(<ConversationSearchModal {...makeProps()} />)
-    let root = view.$('div')!
+    let root = view.$('dialog')!
     let input = root.querySelector('#conversation-search') as HTMLInputElement
     assert.ok(input, 'search input present')
     assert.equal(input.getAttribute('placeholder'), 'Search...')
@@ -100,7 +118,7 @@ describe('conversation-search-modal component', () => {
     // Wait past the 200ms debounce + microtask apply + update tick.
     await new Promise((r) => setTimeout(r, 350))
 
-    let root2 = view.$('div')!
+    let root2 = view.$('dialog')!
     assert.deepEqual(rowTitles(root2), ['SPJ accountability letters'])
 
     view.cleanup()
@@ -108,13 +126,13 @@ describe('conversation-search-modal component', () => {
 
   it('shows empty state when nothing matches', async () => {
     let view = render(<ConversationSearchModal {...makeProps()} />)
-    let root = view.$('div')!
+    let root = view.$('dialog')!
     let input = root.querySelector('#conversation-search') as HTMLInputElement
     input.value = 'zzz-no-match'
     input.dispatchEvent(new dom.Event('input', { bubbles: true }))
     await new Promise((r) => setTimeout(r, 350))
 
-    let root2 = view.$('div')!
+    let root2 = view.$('dialog')!
     assert.deepEqual(rowTitles(root2), [])
     assert.match(root2.textContent ?? '', /No matching chats/)
 
@@ -123,20 +141,18 @@ describe('conversation-search-modal component', () => {
 
   it('close cancels the debounce and drops stale search ticks', async () => {
     let view = render(<ConversationSearchModal {...makeProps()} />)
-    let root = view.$('div')!
+    let root = view.$('dialog')!
     let input = root.querySelector('#conversation-search') as HTMLInputElement
     input.value = 'spj'
     input.dispatchEvent(new dom.Event('input', { bubbles: true }))
     // Close before the debounce fires — tick must never apply.
-    let closeBtn = [...root.querySelectorAll('button')].find((b) =>
-      (b.getAttribute('aria-label') ?? '').includes('Close search'),
-    )
+    let closeBtn = root.querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')
     assert.ok(closeBtn, 'close button present')
     ;(closeBtn as HTMLElement).click()
     await new Promise((r) => setTimeout(r, 350))
 
     // List must still show the unfiltered rows.
-    let root2 = view.$('div')!
+    let root2 = view.$('dialog')!
     assert.equal(rowTitles(root2).length, 3, 'filter never applied after close')
 
     view.cleanup()
@@ -144,24 +160,22 @@ describe('conversation-search-modal component', () => {
 
   it('Escape calls onClose; body scroll is locked while open and restored on cleanup', async () => {
     let closed = 0
-    let body = dom.document.body as unknown as { style: { overflow: string } }
+    let body = (dom.document.body) as unknown as { style: { overflow: string } }
     body.style.overflow = 'auto'
     let view = render(<ConversationSearchModal {...makeProps({ onClose: () => { closed++ } } as never)} />)
     await new Promise((r) => setTimeout(r, 20))
     assert.equal(body.style.overflow, 'hidden', 'scroll locked after mount')
 
-    let escape = new dom.Event('keydown', { bubbles: true })
-    Object.assign(escape, { key: 'Escape' }) // linkedom has no KeyboardEvent
-    dom.window.dispatchEvent(escape)
+    view.$('dialog')!.dispatchEvent(new dom.Event('cancel', {cancelable:true}))
     assert.equal(closed, 1, 'Escape closes')
 
     view.cleanup()
-    assert.equal(body.style.overflow, '', 'scroll lock released on teardown (same as before extraction)')
+    assert.equal(body.style.overflow, 'auto', 'scroll lock released on teardown (same as before extraction)')
   })
 
   it('dialog chrome: role=dialog, aria-modal, search input present with label', () => {
     let view = render(<ConversationSearchModal {...makeProps()} />)
-    let root = view.$('div')!
+    let root = view.$('dialog')!
 
     let dialog = root.getAttribute('role') === 'dialog' ? root : root.querySelector('[role="dialog"]')
     assert.ok(dialog, 'dialog host present')
@@ -170,39 +184,48 @@ describe('conversation-search-modal component', () => {
     let input = root.querySelector('#conversation-search') as HTMLInputElement
     assert.ok(input, 'search input present')
     assert.ok(root.querySelector('label'), 'sr-only search label present')
+    assert.match(input.className, /px-0!/)
+    assert.match(root.querySelector('[data-search-results-scroll]')?.className ?? '', /min-h-0.*overflow-y-auto.*pb-4.*hide-scrollbar/)
 
     view.cleanup()
   })
 
-  it('mobile chrome is inset card not full-bleed (adopted CSS ≤900px)', () => {
+  it('arrow keys move focus through recent chat results', () => {
     let view = render(<ConversationSearchModal {...makeProps()} />)
-    let sheet = (dom.document as unknown as { adoptedStyleSheets: FakeCSSStyleSheet[] })
-      .adoptedStyleSheets
-    let css = sheet.map((s) => s.cssRules.map((r) => r.cssText).join('\n')).join('\n')
-    assert.match(css, /@media\s*\(max-width:\s*900px\)/, 'mobile breakpoint present')
-    assert.match(css, /padding:\s*16px/, 'overlay inset padding 16px')
-    assert.match(css, /border-radius:\s*24px/, 'desktop card radius 24px')
-    assert.match(css, /max-height:\s*min\(85vh,\s*calc\(100%\s*-\s*32px\)\)/, 'card maxHeight inset')
-    assert.doesNotMatch(
-      css,
-      /@media\s*\(max-width:\s*900px\)[^{]*\{[^}]*height:\s*100%/,
-      'mobile card must not be height 100%',
-    )
+    try {
+      let root = view.$('dialog')!
+      let links = [...root.querySelectorAll<HTMLAnchorElement>('a[data-search-result]')]
+      let focused: HTMLAnchorElement | undefined
+      for (let link of links) link.focus = () => { focused = link }
+      let key = (value: string) => {
+        let event = new dom.Event('keydown', { bubbles: true, cancelable: true })
+        Object.defineProperty(event, 'key', { value })
+        return event
+      }
+      links[0].dispatchEvent(key('ArrowDown'))
+      assert.equal(focused, links[1])
+      links[1].dispatchEvent(key('ArrowUp'))
+      assert.equal(focused, links[0])
+    } finally { view.cleanup() }
+  })
+
+  it('reduced motion opens without writing animation styles', async () => {
+    let view = render(<ConversationSearchModal {...makeProps()} />)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    let dialog = view.$('dialog')!
+    assert.equal(dialog.style.opacity, '')
+    assert.equal(dialog.style.transform, '')
     view.cleanup()
   })
 
-  it('search field is seamless (no Settings pill border/fill)', () => {
+  it('uses a bounded bottom sheet on mobile and a centered dialog on desktop', () => {
     let view = render(<ConversationSearchModal {...makeProps()} />)
-    let sheet = (dom.document as unknown as { adoptedStyleSheets: FakeCSSStyleSheet[] })
-      .adoptedStyleSheets
-    let css = sheet.map((s) => s.cssRules.map((r) => r.cssText).join('\n')).join('\n')
-    // Seamless field: transparent background + border 0 (not pill 9999px / home-border-strong).
-    assert.match(css, /background:\s*transparent/, 'seamless field transparent bg')
-    assert.doesNotMatch(
-      css,
-      /border-radius:\s*9999px/,
-      'conversation search must not reuse Settings pill radius',
-    )
+    let dialog = view.$('dialog')!
+    assert.match(dialog.className, /bottom-0/)
+    assert.match(dialog.className, /md:inset-0/)
+    assert.ok(dialog.classList.contains('max-h-[85dvh]'))
+    assert.ok(dialog.className.includes('md:h-[min(28.75rem,82dvh)]'))
+    assert.ok(!dialog.className.includes('md:h-fit'))
     view.cleanup()
   })
 })

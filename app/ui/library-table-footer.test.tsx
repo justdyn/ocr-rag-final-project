@@ -56,71 +56,19 @@ globals.CSSStyleSheet = FakeCSSStyleSheet
 // --- dynamic imports after the shim -----------------------------------------
 let { render } = await import('remix/component/test')
 let { SHELL_COPY } = await import('../utils/chat-shell-copy.ts')
-let { SIDEBAR_MOBILE_MAX_PX } = await import('../utils/chat-shell-sidebar.ts')
-let { libraryPageButtonStyle, libraryPaginationStyle } = await import(
-  './styles/library/library-styles.ts'
-)
 let { renderLibraryTableFooter } = await import('./library/library-table-footer.tsx')
 
-function joinedRuleText(el: Element): string {
-  let sheets = (dom.document as unknown as {
-    adoptedStyleSheets: { cssRules: { cssText: string }[] }[]
-  }).adoptedStyleSheets
-  return sheets
-    .flatMap((sheet) => sheet.cssRules.map((r) => r.cssText))
-    .filter((t) => t.includes(el.className))
-    .join('\n')
-}
-
-describe('library table footer — pagination never wraps its labels', () => {
-  it('page buttons are nowrap + flex-shrink:0 so chevron and word never stack', () => {
-    let view = render(<button mix={libraryPageButtonStyle} />)
-    let button = view.$('button')
-    assert.ok(button, 'page button exists')
-    let rule = joinedRuleText(button)
-    assert.match(rule, /white-space:\s*nowrap/, `labels stay inline, got: ${rule}`)
-    assert.match(
-      rule,
-      /flex-shrink:\s*0/,
-      `buttons never get squeezed into internal wrapping, got: ${rule}`,
-    )
-    view.cleanup()
-  })
-
-  it(`mobile (≤${SIDEBAR_MOBILE_MAX_PX}px): label spans hide, chevrons + aria-labels stay`, () => {
-    let styleView = render(<div mix={libraryPaginationStyle} />)
-    let styleEl = styleView.$('div')
-    assert.ok(styleEl, 'pagination element exists')
-    let styleRule = joinedRuleText(styleEl)
-    assert.match(
-      styleRule,
-      new RegExp(
-        `@media[^{]*max-width:\\s*${SIDEBAR_MOBILE_MAX_PX}px[\\s\\S]*?data-library-page-label[\\s\\S]*?display:\\s*none`,
-      ),
-      `icon-only media gate exists, got: ${styleRule}`,
-    )
-    styleView.cleanup()
-
-    let view = render(
-      renderLibraryTableFooter({
-        page: 3,
-        limit: 10,
-        total: 30,
-        onLimitChange: () => {},
-        onPageChange: () => {},
-      }),
-    )
-    let prev = view.$(`button[aria-label="${SHELL_COPY.libraryPrev}"]`)
-    assert.ok(prev, 'prev button keeps its aria-label for icon-only mode')
-    let chevron = prev.querySelector('svg')
-    assert.equal(chevron?.getAttribute('aria-hidden'), 'true')
-    assert.equal(chevron?.getAttribute('width'), '10')
-    let selectChevron = view.$('select + svg')
-    assert.equal(selectChevron?.getAttribute('aria-hidden'), 'true')
-    assert.equal(selectChevron?.getAttribute('width'), '12')
-    let label = view.$('span[data-library-page-label]')
-    assert.ok(label, 'prev word is wrapped in a hideable span')
-    assert.equal(label.textContent, SHELL_COPY.libraryPrev)
+describe('library table footer � R1 buttons', () => {
+  it('uses labelled R1 buttons, marks the current page, and disables edges', () => {
+    let view = render(renderLibraryTableFooter({ page: 1, limit: 10, total: 30, onLimitChange: () => {}, onPageChange: () => {} }))
+    let prev = view.$(`nav button, [role=navigation] button`)
+    assert.ok(prev && prev.hasAttribute('disabled'), 'prev disabled on page 1')
+    assert.equal(prev?.textContent?.trim(), SHELL_COPY.libraryPrev)
+    assert.equal(view.$('button[aria-label="Page 1"]')?.getAttribute('aria-current'), 'page')
+    assert.equal(view.$('button[aria-label="Page 2"]')?.hasAttribute('aria-current'), false)
+    assert.equal(view.$('select')?.getAttribute('aria-label'), SHELL_COPY.libraryRowsPerPage)
+    assert.equal(view.$('select + span svg')?.getAttribute('aria-hidden'), 'true')
+    assert.equal(view.$('button svg')?.getAttribute('aria-hidden'), 'true')
     view.cleanup()
   })
 })

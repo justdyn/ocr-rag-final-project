@@ -171,15 +171,14 @@ describe('edit-profile-panel component', () => {
     view.cleanup()
   })
 
-  it('name form uses shell FormField with defaultValue', () => {
+  it('name form exposes an associated label and preserves the default value', () => {
     let view = render(<EditProfilePanel {...makeProps({ userName: 'Jane Doe' })} />)
     let root = view.$('div')!
     let forms = root.querySelectorAll('form')
     let nameForm = forms[1]
-    let shellField = nameForm.querySelector('[data-form-field="shell"]')
-    assert.ok(shellField, 'shell FormField in name form')
     let nameInput = nameForm.querySelector('input[name="name"]') as HTMLInputElement
     assert.ok(nameInput)
+    assert.equal(nameForm.querySelector('label[for="' + nameInput.id + '"]')?.textContent?.trim(), 'Display name *')
     assert.equal(nameInput.getAttribute('type'), 'text')
     assert.equal(
       nameInput.getAttribute('defaultvalue') ?? nameInput.defaultValue ?? nameInput.getAttribute('value'),

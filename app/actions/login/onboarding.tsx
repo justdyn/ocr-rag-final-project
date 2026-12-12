@@ -10,6 +10,7 @@
 import { clientEntry, css, on, type Handle } from 'remix/component'
 
 import { Icon } from '../../ui/icons.tsx'
+import { Button } from '../../ui/primitives/button.tsx'
 import { Marquee } from './marquee.tsx'
 import { nextSlideIndex, SlideShow, SLIDE_SHOW_IMAGES } from './slide-show.tsx'
 
@@ -63,10 +64,11 @@ export const Onboarding = clientEntry(
 
     return () => (
       <div
+        data-auth-onboarding=""
         data-show={showSplash ? 'true' : 'false'}
         mix={splashFrameStyle}
       >
-        /* Tensho favicon instead of the OWUI logo (no favicon-dark asset in this repo). */
+        {/* Tensho favicon instead of the OWUI logo (no favicon-dark asset in this repo). */}
         <img
           src="/tensho.svg"
           alt="Tensho logo"
@@ -80,28 +82,19 @@ export const Onboarding = clientEntry(
         <div className="absolute inset-0 bg-black/50 backdrop-blur-xs" />
 
         <div className="relative z-10 flex min-h-full w-full flex-col items-center justify-end pb-24 text-center">
-          <div className="font-display">
+          <div className="text-oai-text-inverse">
             <Marquee index={index} />
-            <div className="mt-1 text-3xl leading-snug lg:text-5xl">wherever you are</div>
+            <div className="mt-oai-2 text-oai-web-heading-2">wherever you are</div>
           </div>
 
-          <div className="mt-8 flex flex-col items-center justify-center">
-            <button
-              type="button"
-              aria-label="Get started"
-              mix={on('click', () => {
-                // Tensho getStartedHandler minus the signup/ldap switch — /register keeps its own link.
-                showSplash = false
-                document.documentElement.dataset.splash = 'closed'
-                handle.update()
-              })}
-              className="rounded-full bg-white/5 p-1 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
-            >
-              <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-current">
-                <Icon name="ArrowRight" size={14} />
-              </span>
-            </button>
-            <div className="mt-1.5 text-base font-medium">Get started</div>
+          <div className="mt-oai-16">
+            <Button variant="secondary" size="lg" iconRight={<Icon name="ArrowRight" size={14} />} onClick={() => {
+              // Tensho getStartedHandler minus the signup/ldap switch — /register keeps its own link.
+              showSplash = false
+              document.documentElement.dataset.splash = 'closed'
+              handle.update()
+              handle.queueTask(() => document.getElementById('email')?.focus())
+            }}>Get started</Button>
           </div>
         </div>
       </div>

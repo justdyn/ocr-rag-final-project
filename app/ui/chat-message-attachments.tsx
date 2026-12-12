@@ -1,6 +1,6 @@
 /**
  * Sent-message attachment row + click-to-detail modal (one per user bubble).
- * Thumbs sit inside the pill above the text; the lightbox mirrors
+ * Thumbs sit above the bubble; the lightbox mirrors
  * composer-attachment-preview.tsx — always-rendered popover="auto" (UA
  * display:none when closed, so the never-conditionally-unmount rule holds).
  */
@@ -8,6 +8,9 @@ import { on, ref, type Handle } from 'remix/component'
 
 import { routes } from '../routes.ts'
 import { attachmentIsImage, type ChatAttachment } from '../utils/chat-types.ts'
+import { previewCandidates } from '../utils/sheet-window.ts'
+import { openFileArtifact } from './chat-file-cards.tsx'
+import { FileArtifactCard } from './primitives/file-artifact-card.tsx'
 import { Icon } from './icons.tsx'
 import {
   composerPreviewBackdropStyle,
@@ -39,7 +42,6 @@ export type ChatMessageAttachmentsProps = {
 export function ChatMessageAttachments(handle: Handle<ChatMessageAttachmentsProps>) {
   let openAttachment: ChatAttachment | null = null
   let dialogEl: HTMLDivElement | null = null
-  let shown = false
 
   function hide() {
     dialogEl?.hidePopover()
@@ -52,21 +54,28 @@ export function ChatMessageAttachments(handle: Handle<ChatMessageAttachmentsProp
     let row =
       handle.props.attachments.length > 0 ? (
         <ul mix={userAttachmentRowStyle} aria-label="Attached files">
-          {handle.props.attachments.map((att) => (
-            <li key={att.file_id} mix={messageThumbStyle}>
+          {handle.props.attachments.map((att) => {
+            let href = routes.files.content.href({ fileId: att.file_id })
+            let [file] = previewCandidates([{ attachments: [att] }])
+            if (!attachmentIsImage(att) && file) {
+              return <li key={att.file_id} className="w-full min-w-0">
+                <FileArtifactCard filename={att.filename} downloadHref={href} kind={file.kind}
+                  onPreview={(event, trigger) => openFileArtifact(file.id, event, trigger)} />
+              </li>
+            }
+            return <li key={att.file_id} mix={messageThumbStyle}>
               <button
                 type="button"
                 aria-label={`Preview ${att.filename}`}
                 mix={[
                   composerThumbOpenStyle,
-                  on('click', () => {
+                  on('click', (event) => {
                     openAttachment = att
                     handle.update()
                     if (!dialogEl) return
                     // Show synchronously in this click turn; the panel content
                     // (and the close button to focus) arrives with the rerender.
                     dialogEl.showPopover()
-                    shown = true
                     handle.queueTask(() => {
                       let closeBtn = dialogEl?.querySelector('[data-preview-close]')
                       if (closeBtn instanceof HTMLElement) closeBtn.focus()
@@ -76,7 +85,7 @@ export function ChatMessageAttachments(handle: Handle<ChatMessageAttachmentsProp
               >
                 {attachmentIsImage(att) ? (
                   <img
-                    src={routes.files.content.href({ fileId: att.file_id })}
+                    src={href}
                     alt={att.filename}
                     mix={composerThumbImgStyle}
                   />
@@ -87,7 +96,7 @@ export function ChatMessageAttachments(handle: Handle<ChatMessageAttachmentsProp
                 )}
               </button>
             </li>
-          ))}
+          })}
         </ul>
       ) : null
 
@@ -108,7 +117,6 @@ export function ChatMessageAttachments(handle: Handle<ChatMessageAttachmentsProp
             }),
             on('toggle', (event) => {
               if ((event as Event & { newState: string }).newState !== 'closed') return
-              shown = false
               openAttachment = null
               handle.update()
             }),

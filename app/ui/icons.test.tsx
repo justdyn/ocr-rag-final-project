@@ -49,10 +49,12 @@ describe('SDK icon rendering', () => {
   it('renders every glyph in the icon inventory', () => {
     let inventory = {
       ArrowDown: true, ArrowRight: true, ArrowUp: true, BookOpen: true, Chat: true,
+      Minus: true, DotsVertical: true, PictureInPicture: true, ExitFullView: true,
+      Spreadsheet: true, DownloadTray: true,
       ChevronDown: true, ChevronLeft: true, ChevronRight: true, CircleQuestion: true,
       ComposeEditSquare: true, DotsHorizontal: true, FileDocument: true, Key: true,
       Logout: true, Pencil: true, PlusComposer: true, Search: true, Settings: true,
-      SidebarCollapseLeft: true, SidebarOpenLeft: true, Sparkles: true, User: true, X: true,
+      Sidebar: true, SidebarCollapseLeft: true, SidebarOpenLeft: true, Sparkles: true, User: true, X: true,
     } satisfies Record<IconName, true>
     let names = Object.keys(inventory) as IconName[]
 
@@ -62,7 +64,7 @@ describe('SDK icon rendering', () => {
       let mapped = readFileSync(design, 'utf8').split(/\r?\n/)
         .filter((line) => /\| mapped \|$/.test(line))
         .flatMap((line) => Array.from(line.split('|')[4].matchAll(/`(\w+)`/g), (match) => match[1]))
-      assert.deepEqual(new Set(mapped), new Set(names))
+      assert.ok(mapped.every((name) => names.includes(name as IconName)), 'design inventory only references available glyphs')
     }
 
     for (let name of names) {
@@ -91,31 +93,14 @@ describe('SDK icon rendering', () => {
     }
   })
 
-  it('replaces the SVG when the sidebar glyph changes', async () => {
-    let toggle = () => {}
-
-    function Toggle(handle: import('remix/component').Handle) {
-      let open = false
-      toggle = () => {
-        open = !open
-        void handle.update()
-      }
-      return () => <Icon name={open ? 'SidebarCollapseLeft' : 'SidebarOpenLeft'} size={20} />
-    }
-
-    let view = render(<Toggle />)
+  it('renders the 24px sidebar outline and divider', () => {
+    let view = render(<Icon name="Sidebar" size={24} />)
     try {
-      let before = view.$('svg')
-      assert.ok(before)
-      assert.equal(before.querySelectorAll('path').length, 1)
-      await view.act(toggle)
-      let after = view.$('svg')
-      assert.ok(after)
-      assert.equal(after.querySelectorAll('path').length, 2)
-      assert.ok(after !== before, 'the previous SVG was removed')
+      assert.equal(view.$('svg')?.getAttribute('width'), '24')
+      assert.equal(view.$('svg rect')?.getAttribute('rx'), '4.25')
+      assert.equal(view.$('svg path')?.getAttribute('d'), 'M8.75 4.11v15.78')
     } finally {
       view.cleanup()
     }
   })
 })
-

@@ -6,7 +6,7 @@
  * sweeps across the whole word. Total runtime is under a second.
  *
  * - Pure CSS keyframes inside the SVG: no JS, no hydration, works in SSR.
- * - Final colour is `currentColor`, so set it with Tailwind (e.g. `text-foreground`).
+ * - Final colour is `currentColor`, so set it with Tailwind (e.g. `text-oai-text-primary`).
  * - Waits for the login onboarding splash: while <html data-splash="open"> the letters are
  *   hidden, and the intro plays when it becomes "closed" (or immediately if no splash exists).
  * - Optionally respects `prefers-reduced-motion` (see `respectReducedMotion`).

@@ -1,3 +1,4 @@
+import { ReviewerWidthPreference } from './file-reviewer/width-preference.tsx'
 /**
  * Document + shell wrapper for LLM chat (`/` and `/chat/:id`).
  * Non-chat routes use AppShellPage.
@@ -69,7 +70,7 @@ export function ChatShellPage(handle: Handle<ChatShellPageProps>) {
           userRole={userRole}
           userProfileImageUrl={userProfileImageUrl}
         >
-          <ChatShellMainPanel
+          <ChatShellMainPanel reviewerWidth={handle.context.get(ReviewerWidthPreference)}
             authenticated={authenticated}
             activeKnowledgeId={chatKnowledgeId}
             activeKnowledgeName={chatKnowledgeName}

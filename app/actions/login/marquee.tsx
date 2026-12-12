@@ -34,7 +34,7 @@ export function Marquee(handle: Handle<{ words?: string[]; index: number }>) {
     let index = handle.props.index % words.length
 
     return (
-      <div className="overflow-hidden py-2 text-5xl leading-[1.2] lg:text-7xl">
+      <div className="overflow-hidden py-oai-4 text-oai-web-heading-1">
         {/* key on the word index remounts the node so the fly-up replays each change. */}
         <div key={index} mix={marqueeItemStyle}>
           {words[index]}

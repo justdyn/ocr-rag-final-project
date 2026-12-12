@@ -2,21 +2,12 @@
  * Settings → LLM / API pane (§3.5, admin-only). Presentational: state + fetches live in
  * settings-modal host. Loads/saves via routes.settings.admin.llmConfig.
  */
-import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { ChatModelSelector } from './chat-shell/model-selector.tsx'
-import { FormField } from './form-field.tsx'
-import {
-  settingsModalSectionTitleStyle,
-  settingsModalSectionStyle,
-  settingsModalFieldStyle,
-  settingsModalInputHintStyle,
-  settingsModalKeyMaskStyle,
-  settingsModalAlertErrorStyle,
-  settingsModalAlertSuccessStyle,
-  settingsModalButtonStyle,
-} from './styles/chat-shell/sidebar-styles.ts'
+import { SettingsField } from './settings-field.tsx'
+import { Alert } from './primitives/alert.tsx'
+import { Button } from './primitives/button.tsx'
 
 export type LlmConfigFormState = {
   api_key: string
@@ -45,70 +36,49 @@ export function LlmPane(handle: Handle<LlmPaneProps>) {
     let { config, onApiKeyInput, onBaseUrlInput, onModelChange, onSave, onClear } = handle.props
     return (
       <div>
-        <h3 mix={settingsModalSectionTitleStyle}>LLM / API</h3>
-        <div mix={settingsModalSectionStyle}>
+        <h3 className="border-b border-oai-border-light py-oai-6 text-lg leading-7 font-medium">LLM / API</h3>
+        <div className="grid gap-0">
           {config.saving ? (
-            <div mix={settingsModalFieldStyle}>
-              <span mix={settingsModalInputHintStyle}>Loading...</span>
+            <div className="grid min-h-[60px] items-center gap-oai-2 border-b border-oai-border-light py-oai-4 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]">
+              <span className="text-oai-web-body-sm text-oai-text-secondary">Loading...</span>
             </div>
           ) : (
             <>
-              <FormField
+              <SettingsField
                 id="settings-llm-key"
                 name="api_key"
                 label="API Key"
                 type="password"
-                variant="shell"
-                layout="row"
                 autocomplete="off"
                 value={config.api_key}
                 placeholder={config.key_suffix ? `••••${config.key_suffix}` : 'Enter API key to override'}
                 disabled={config.saving}
                 onInput={onApiKeyInput}
-                hint={
-                  <>
-                    {config.key_suffix && (
-                      <span mix={settingsModalKeyMaskStyle}>
-                        Saved as ••••{config.key_suffix} ({config.source})
-                      </span>
-                    )}
-                    <span mix={settingsModalInputHintStyle}>
-                      Leave blank to keep current. Clear button removes override.
-                    </span>
-                  </>
-                }
+                hint={config.key_suffix ? "Saved as ••••" + config.key_suffix + " (" + config.source + "). Leave blank to keep current." : "Leave blank to keep current."}
               />
-              <FormField
+              <SettingsField
                 id="settings-llm-base-url"
                 name="base_url"
                 label="Base URL"
                 type="text"
-                variant="shell"
-                layout="row"
                 value={config.base_url}
                 placeholder="https://api.openai.com/v1"
                 disabled={config.saving}
                 onInput={onBaseUrlInput}
-                hint={
-                  <span mix={settingsModalInputHintStyle}>
-                    Override default API base URL. Leave blank to keep current.
-                  </span>
-                }
+                hint="Override default API base URL. Leave blank to keep current."
               />
               {catalogFailed ? (
-                <FormField
+                <SettingsField
                   id="settings-llm-model"
                   name="model"
                   label="Default Model"
-                  variant="shell"
-                  layout="row"
                   value={config.model}
                   placeholder="gpt-4o-mini"
                   onInput={(event) => onModelChange((event.target as HTMLInputElement).value)}
                   hint="Could not load models. Enter a model ID."
                 />
               ) : (
-                <div mix={settingsModalFieldStyle}>
+                <div className="grid min-h-[60px] items-center gap-oai-2 border-b border-oai-border-light py-oai-4 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]">
                   <span id="settings-llm-model-label">Default Model</span>
                   <ChatModelSelector
                     labelledBy="settings-llm-model-label"
@@ -122,33 +92,18 @@ export function LlmPane(handle: Handle<LlmPaneProps>) {
                   />
                 </div>
               )}
-              {config.error && (
-                <div role="alert" mix={settingsModalAlertErrorStyle}>
-                  {config.error}
-                </div>
-              )}
-              {config.success && <div mix={settingsModalAlertSuccessStyle}>{config.success}</div>}
-              <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
-                <button
-                  type="button"
-                  mix={[settingsModalButtonStyle, on('click', onSave)]}
-                  disabled={config.saving}
+              {config.error && <Alert tone="error" title={config.error} />}
+              {config.success && <Alert tone="success" title={config.success} />}
+              <div className="flex flex-wrap gap-oai-4">
+                <Button variant="primary" onClick={onSave} loading={config.saving}
                 >
                   {config.saving ? 'Saving...' : 'Save'}
-                </button>
+                </Button>
                 {config.configured && (
-                  <button
-                    type="button"
-                    mix={[settingsModalButtonStyle, on('click', onClear)]}
-                    style={{
-                      background: 'transparent',
-                      borderColor: 'var(--home-border-strong)',
-                      color: 'var(--home-fg)',
-                    }}
-                    disabled={config.saving}
+                  <Button variant="outline" onClick={onClear} disabled={config.saving}
                   >
                     Clear API Key
-                  </button>
+                  </Button>
                 )}
               </div>
             </>

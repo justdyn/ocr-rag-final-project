@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { parseHTML } from 'linkedom'
+
+let dom = parseHTML('<!doctype html><html><body></body></html>')
+let globals = globalThis as Record<string, unknown>
+for (let key of ['document','window','HTMLElement','Element','Node','NodeList','Text','Comment','DocumentFragment','CharacterData','CSSStyleDeclaration','MutationObserver','customElements','getComputedStyle','requestAnimationFrame','cancelAnimationFrame']) {
+  let value = (dom as unknown as Record<string, unknown>)[key]
+  if (value !== undefined) globals[key] = value
+}
+class FakeCSSStyleSheet { cssRules: { cssText: string }[] = []; insertRule(rule: string, index = 0) { this.cssRules.splice(index, 0, { cssText: rule }); return index }; deleteRule(index: number) { this.cssRules.splice(index, 1) } }
+globals.CSSStyleSheet = FakeCSSStyleSheet
+;(dom.document as unknown as { adoptedStyleSheets: unknown[] }).adoptedStyleSheets = []
+let { render } = await import('remix/component/test')
+let { CellBar } = await import('./cell-bar.tsx')
+let { DocFrame } = await import('./doc-frame.tsx')
+let { ReviewerToolbar } = await import('./toolbar.tsx')
+let { FileReviewer } = await import('./panel.tsx')
+let { SheetGrid } = await import('./sheet-grid.tsx')
+let { ChatReviewerControls } = await import('./chat-controls.tsx')
+
+function mockCardLayout(host: HTMLElement, card: HTMLElement) {
+  Object.defineProperties(host, { clientWidth: { value: 1000 }, clientHeight: { value: 800 } })
+  Object.defineProperties(card, {
+    offsetLeft: { value: 500 }, offsetTop: { value: 250 },
+    offsetWidth: { value: 700 }, offsetHeight: { value: 480 },
+  })
+  globals.getComputedStyle = () => ({
+    getPropertyValue: (name: string) => name === '--reviewer-top-chrome' ? '96px' : '56px',
+  })
+}
+
+describe('reviewer read-only controls', () => {
+  it('shows formula in the cell bar before the cached value', () => {
+    let view = render(<CellBar cell={{ r: 6, c: 6, v: 'Rp 20.000', f: '=SUM(F2:F5)', bold: false, italic: false, align: null, wrap: false, font_size: null, border: {}, fill: null }} />)
+    try { assert.equal(view.$('[aria-label="Cell address"]')?.textContent, 'F6'); assert.equal(view.$('[aria-label="Cell value"]')?.children[0]?.textContent, '=SUM(F2:F5)'); assert.equal(view.$('[aria-label="Cell value"]')?.children[1]?.textContent, 'Rp 20.000') } finally { view.cleanup() }
+  })
+
+  it('renders DOCX in an empty-sandbox iframe with restrictive CSP', () => {
+    let view = render(<DocFrame html="<p>Safe</p>" filename="report.docx" />)
+    try {
+      let frame = view.$('iframe')
+      assert.equal(frame?.getAttribute('sandbox'), '')
+      assert.equal(frame?.getAttribute('csp'), "default-src 'none'; img-src data:; style-src 'unsafe-inline'")
+      assert.match(frame?.getAttribute('srcdoc') ?? '', /Content-Security-Policy/)
+    } finally { view.cleanup() }
+  })
+
+  it('embeds the owner-scoped inline PDF and keeps its download separate', () => {
+    const candidate = { id: 'spj:o1:pdf', outputId: 'o1', filename: 'Campus receipt.pdf', kind: 'pdf' as const }
+    const view = render(<FileReviewer candidate={candidate} candidates={[candidate]} mode="full" title="Preview" data={null} error={null} loading={false} onMode={() => {}} onSwitch={() => {}} onClose={() => {}} />)
+    try {
+      const frame = view.$('iframe[title="Campus receipt.pdf"]')
+      const download = view.$('a[download="Campus receipt.pdf"]')
+      assert.ok(frame)
+      assert.ok(download)
+      assert.equal(frame.getAttribute('src'), download.getAttribute('href') + '?inline=1')
+      assert.equal(view.$('[data-file-reviewer]')?.hasAttribute('hidden'), false)
+    } finally { view.cleanup() }
+  })
+
+  it('exposes split resize semantics and keeps the reviewer shell mounted when closed', async () => {
+    const candidate = { id: 'f1', filename: 'report.docx', kind: 'docx' as const }
+    const props = {
+      candidates: [candidate], mode: 'split' as const, title: 'Preview',
+      data: null, loading: true, error: null, onMode() {}, onSwitch() {}, onClose() {},
+    }
+    const view = render(<div><FileReviewer {...props} candidate={candidate} /></div>)
+    try {
+      const panel = view.$('[data-file-reviewer]')!
+      const separator = view.$('[role="separator"][aria-label="Resize preview"]')!
+      assert.equal(separator.getAttribute('aria-orientation'), 'vertical')
+      assert.equal(separator.getAttribute('aria-valuemin'), '420')
+      assert.equal(separator.getAttribute('tabindex'), '0')
+      await view.act(() => view.root.render(<div><FileReviewer {...props} /></div>))
+      assert.equal(view.$('[data-file-reviewer]'), panel)
+      assert.ok(panel.hasAttribute('data-preview-hidden'))
+      assert.ok(panel.hasAttribute('inert'))
+      assert.equal(view.$('[role="separator"]'), null)
+    } finally { view.cleanup() }
+  })
+
+  it('shows the partial-preview notice and retryable error copy', () => {
+    let candidate = { id: 'f1', filename: 'report.docx', kind: 'docx' as const }
+    let partial = render(<FileReviewer candidate={candidate} candidates={[candidate]} mode="full" title="Preview" data={{ file_id: 'f1', kind: 'docx', filename: 'report.docx', html: '<p>Preview</p>', truncated: true }} error={null} loading={false} onMode={() => {}} onSwitch={() => {}} onClose={() => {}} />)
+    try { assert.match(partial.container.textContent ?? '', /Partial preview/) } finally { partial.cleanup() }
+    let failed = render(<FileReviewer candidate={candidate} candidates={[candidate]} mode="full" title="Preview" data={null} error="The file could not be previewed." loading={false} onMode={() => {}} onSwitch={() => {}} onClose={() => {}} />)
+    try { assert.match(failed.$('[role="alert"]')?.textContent ?? '', /could not be previewed/); assert.ok([...failed.container.querySelectorAll('button')].some(button => button.textContent === 'Retry preview')) } finally { failed.cleanup() }
+  })
+
+  it('exposes the selected file and zoom as menu choices and keeps download semantics', t => {
+    let candidate = { id: 'f1', filename: 'report.xlsx', kind: 'xlsx' as const }
+    let view = render(<ReviewerToolbar candidate={candidate} candidates={[candidate]} mode="split"
+      zoom={100} setZoom={() => {}} setMode={() => {}} switchFile={() => {}} close={() => {}} />)
+    t.after(view.cleanup)
+    assert.equal(view.$('button[aria-label="Choose file"]')?.getAttribute('aria-haspopup'), 'menu')
+    assert.ok(view.$('[role="menuitemcheckbox"][aria-label="report.xlsx"][aria-checked="true"]'))
+    assert.ok(view.$('[role="menuitemcheckbox"][aria-label="100%"][aria-checked="true"]'))
+    assert.equal(view.$('a[download]')?.getAttribute('download'), 'report.xlsx')
+  })
+
+  it('moves the selected cell with arrow keys and tabs with roving focus', async () => {
+    let sheets = ['One', 'Two'].map((name) => ({ name, max_row: 2, max_col: 2, col_widths: {}, row_heights: {}, merges: [], cells: [] }))
+    let candidate = { id: 'f1', filename: 'report.xlsx', kind: 'xlsx' as const }
+    let view = render(<FileReviewer candidate={candidate} candidates={[candidate]} mode="split" title="Preview" data={{ file_id: 'f1', kind: 'xlsx', filename: 'report.xlsx', sheets, images: [], truncated: false }} error={null} loading={false} onMode={() => {}} onSwitch={() => {}} onClose={() => {}} />)
+    try {
+      let cell = view.$('[aria-label="A1: "]')!
+      await view.act(() => cell.dispatchEvent(Object.assign(new dom.window.Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowRight' })))
+      assert.equal(view.$('[aria-label="Cell address"]')?.textContent, 'B1')
+      let tab = view.$('[data-sheet-tab="0"]')!
+      await view.act(() => tab.dispatchEvent(Object.assign(new dom.window.Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowRight' })))
+      assert.equal(view.$('[data-sheet-tab="1"]')?.getAttribute('aria-selected'), 'true')
+    } finally { view.cleanup() }
+  })
+
+  it('renders legacy workbook shape with A1 selected and skips hidden rows and columns', async () => {
+    let legacy = { name: 'Old', max_row: 3, max_col: 3, col_widths: {}, row_heights: {}, merges: [], cells: [] }
+    let candidate = { id: 'old', filename: 'legacy.xlsx', kind: 'xlsx' as const }
+    let view = render(<FileReviewer candidate={candidate} candidates={[candidate]} mode="full" title="Preview" data={{ file_id: 'old', kind: 'xlsx', filename: 'legacy.xlsx', sheets: [legacy], images: [], truncated: false }} error={null} loading={false} onMode={() => {}} onSwitch={() => {}} onClose={() => {}} />)
+    try {
+      assert.equal(view.$('[aria-label="Cell address"]')?.textContent, 'A1')
+      assert.equal(view.$('[data-cell="1:1"]')?.getAttribute('aria-selected'), 'true')
+      view.cleanup()
+    } finally { view.cleanup() }
+    let hidden = { ...legacy, hidden_cols: ['B'], hidden_rows: [2] }
+    let navigable = render(<FileReviewer candidate={candidate} candidates={[candidate]} mode="full" title="Preview" data={{ file_id: 'old', kind: 'xlsx', filename: 'legacy.xlsx', sheets: [hidden], images: [], truncated: false }} error={null} loading={false} onMode={() => {}} onSwitch={() => {}} onClose={() => {}} />)
+    try {
+      await navigable.act(() => navigable.$('[data-cell="1:1"]')!.dispatchEvent(Object.assign(new dom.window.Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowRight' })))
+      assert.equal(navigable.$('[data-cell="1:3"]')?.getAttribute('aria-label'), 'C1: ')
+      await navigable.act(() => navigable.$('[data-cell="1:3"]')!.dispatchEvent(Object.assign(new dom.window.Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowDown' })))
+      assert.equal(navigable.$('[data-cell="3:3"]')?.getAttribute('aria-label'), 'C3: ')
+    } finally { navigable.cleanup() }
+  })
+
+  it('keeps selection rectangle equal to selected cell at 100% and 68% zoom', () => {
+    let sheet = { name: 'Sheet', max_row: 1, max_col: 1, col_widths: {}, row_heights: {}, merges: [], cells: [] }
+    let a1 = { r: 1, c: 1, v: null, f: null, bold: false, italic: false, align: null, wrap: false, font_size: null, border: {}, fill: null }
+    for (let zoom of [100, 68]) {
+      let view = render(<SheetGrid sheet={sheet} zoom={zoom} selected={a1} select={() => {}} />)
+      try {
+        let cell = view.$('[data-cell="1:1"]')!.style
+        let selection = view.$('[data-selection-outline]')!.style
+        assert.equal(selection.insetInlineStart, cell.insetInlineStart)
+        assert.equal(selection.top, cell.top)
+        assert.equal(selection.width, cell.width)
+        assert.equal(selection.height, cell.height)
+        assert.equal(cell.boxShadow, 'inset 0 0 0 2px var(--color-oai-selected)')
+        assert.equal(cell.width, `${zoom === 100 ? 64 : 43.52}px`)
+      } finally { view.cleanup() }
+    }
+  })
+
+  it('does not leave borders or padding in hidden rows and columns', () => {
+    let sheet = { name: 'Sheet', max_row: 3, max_col: 3, col_widths: {}, row_heights: {}, hidden_cols: ['B'], hidden_rows: [2], merges: [], cells: [] }
+    let selected = { r: 1, c: 1, v: null, f: null, bold: false, italic: false, align: null, wrap: false, font_size: null, border: {}, fill: null }
+    let view = render(<SheetGrid sheet={sheet} zoom={100} selected={selected} select={() => {}} />)
+    try {
+      assert.equal(view.$('[data-cell="1:2"]'), null)
+      assert.equal(view.$('[data-cell="2:1"]'), null)
+      assert.equal(view.$('[role="columnheader"]')?.textContent, 'A')
+      assert.equal(view.$('[role="rowheader"]')?.textContent, '1')
+    } finally { view.cleanup() }
+  })
+
+  it('renders a multi-row merge once and outlines its full rectangle', () => {
+    let sheet = { name: 'Sheet', max_row: 3, max_col: 3, col_widths: {}, row_heights: {}, merges: ['A1:B2'], cells: [{ r: 1, c: 1, v: 'Merged', f: null, bold: false, italic: false, align: 'center', wrap: false, font_size: null, border: {}, fill: null, t: 's' as const }] }
+    let selected = sheet.cells[0]!
+    let view = render(<SheetGrid sheet={sheet} zoom={100} selected={selected} select={() => {}} />)
+    try {
+      assert.equal(view.$('[data-cell="1:1"]')?.style.width, '128px')
+      assert.equal(view.$('[data-cell="1:1"]')?.style.height, '40px')
+      assert.equal(view.$('[data-cell="2:1"]'), null)
+      assert.equal(view.$('[data-selection-outline]')?.style.boxShadow, 'inset 0 0 0 2px var(--color-oai-selected)')
+      assert.equal(view.$('[data-selection-outline]')?.style.width, '128px')
+    } finally { view.cleanup() }
+  })
+
+  it('offers pointer position choices and announces the selected position', async () => {
+    let host=document.createElement('div'),card=document.createElement('div')
+    host.setAttribute('data-chat-host','');card.setAttribute('data-chat-column','');host.append(card);document.body.append(host)
+    mockCardLayout(host, card)
+    let view=render(<ChatReviewerControls mode="full-chat" setMode={()=>{}} title="Review thread" fileId="f1" conversationId="c1" />)
+    try {
+      let handle=view.$('[aria-label="Move chat"]')!
+      let original=view.$('[data-floating-chat]')!.getAttribute('style')
+      await view.act(()=>handle.dispatchEvent(new dom.window.Event('click',{bubbles:true})))
+      assert.deepEqual([...view.container.querySelectorAll('[role="menuitem"]')].map((item)=>item.textContent),['Move to bottom center','Move to bottom left','Move to bottom right','Move to top center','Reset position'])
+      assert.equal(view.$('[data-floating-chat]')!.getAttribute('style'),original)
+      await view.act(()=>view.$('[role="menuitem"]')!.dispatchEvent(new dom.window.Event('click',{bubbles:true})))
+      assert.equal(view.$('[aria-live="polite"]')?.textContent,'Chat moved to bottom center')
+    } finally { view.cleanup();host.remove() }
+  })
+
+  it('nudges by 16px, uses 64px with Shift, and announces changed offsets', async () => {
+    let host=document.createElement('div'),card=document.createElement('div')
+    host.setAttribute('data-chat-host','');card.setAttribute('data-chat-column','');host.append(card);document.body.append(host)
+    mockCardLayout(host, card)
+    let view=render(<ChatReviewerControls mode="full-chat" setMode={()=>{}} title="Review thread" fileId="f1" conversationId="c1" />)
+    try {
+      let handle=view.$('[aria-label="Move chat"]')!
+      let arrow=new dom.window.Event('keydown',{bubbles:true,cancelable:true});Object.assign(arrow,{key:'ArrowRight',shiftKey:false})
+      await view.act(()=>handle.dispatchEvent(arrow))
+      assert.equal(view.$('[aria-live="polite"]')?.textContent,'Chat moved to x 16, y 0')
+      let shifted=new dom.window.Event('keydown',{bubbles:true,cancelable:true});Object.assign(shifted,{key:'ArrowDown',shiftKey:true})
+      await view.act(()=>handle.dispatchEvent(shifted))
+      assert.equal(view.$('[aria-live="polite"]')?.textContent,'Chat moved to x 16, y 64')
+    } finally { view.cleanup();host.remove() }
+  })
+
+  it('resets the card offset when its file changes or the reviewer closes', async () => {
+    let host=document.createElement('div'),card=document.createElement('div'),header=document.createElement('div')
+    host.setAttribute('data-chat-host','');card.setAttribute('data-chat-column','');header.setAttribute('data-floating-chat','');host.append(card,header);document.body.append(host)
+    mockCardLayout(host, card)
+    let view=render(<ChatReviewerControls mode="full-chat" setMode={()=>{}} title="Review thread" fileId="f1" conversationId="c1" />)
+    try {
+      await view.act(()=>view.$('[aria-label="Move chat"]')!.dispatchEvent(new dom.window.Event('click',{bubbles:true})))
+      await view.act(()=>view.container.querySelectorAll('[role="menuitem"]')[2]!.dispatchEvent(new dom.window.Event('click',{bubbles:true})))
+      view.root.render(<ChatReviewerControls mode="full-chat" setMode={()=>{}} title="Review thread" fileId="f2" conversationId="c1" />);view.root.flush()
+      assert.match(view.$('[data-floating-chat]')?.getAttribute('style') ?? '',/--reviewer-chat-x:0px;--reviewer-chat-y:0px/)
+      await view.act(()=>view.$('[aria-label="Move chat"]')!.dispatchEvent(new dom.window.Event('click',{bubbles:true})))
+      await view.act(()=>view.$('[role="menuitem"]')!.dispatchEvent(new dom.window.Event('click',{bubbles:true})))
+      view.root.render(<ChatReviewerControls mode="full" setMode={()=>{}} title="Review thread" fileId="" conversationId="c1" />);view.root.flush()
+      view.root.render(<ChatReviewerControls mode="full-chat" setMode={()=>{}} title="Review thread" fileId="" conversationId="c1" />);view.root.flush()
+      assert.match(view.$('[data-floating-chat]')?.getAttribute('style') ?? '',/--reviewer-chat-x:0px;--reviewer-chat-y:0px/)
+    } finally { view.cleanup();host.remove() }
+  })
+})

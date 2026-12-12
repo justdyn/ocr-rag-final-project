@@ -1,8 +1,5 @@
-/**
- * Shared auth page chrome (brand, title, card panel, footer link).
- * Extracted because /login and /register share the same visual shell (styleguide §2.5).
- */
 import type { Handle, RemixNode } from 'remix/component'
+import { Alert } from './primitives/alert.tsx'
 import { TenshoSvg } from './tensho-svg.tsx'
 
 export type AuthShellProps = {
@@ -18,34 +15,25 @@ export function AuthShell(handle: Handle<AuthShellProps>) {
     let { title, subtitle, children, footer, error } = handle.props
 
     return (
-      <main className="flex min-h-screen items-center justify-center bg-surface px-4 py-12">
+      <main data-auth-form="" className="flex min-h-dvh items-center justify-center bg-oai-bg-tertiary px-oai-8 py-oai-24">
         <div className="w-full max-w-md">
-          <TenshoSvg className="mx-auto mb-8 h-7 w-auto text-foreground" />
-          <section>
-            <header className="mb-8 flex flex-col gap-2 text-center">
-              <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
-              <p className="text-sm text-muted">{subtitle}</p>
+          <TenshoSvg respectReducedMotion className="mx-auto mb-oai-12 h-7 w-auto text-oai-text-primary" />
+          <section className="rounded-oai-3xl border border-oai-border bg-oai-bg-primary p-oai-12 shadow-oai-01 sm:p-oai-16" aria-labelledby="auth-title">
+            <header className="mb-oai-12 grid gap-oai-4 text-center">
+              <h1 id="auth-title" className="text-oai-web-heading-2 text-oai-text-primary">{title}</h1>
+              <p className="text-oai-web-body-sm text-oai-text-secondary">{subtitle}</p>
             </header>
 
             {error ? (
-              <div
-                className="mb-5 rounded-full border border-border bg-surface-muted px-4 py-2.5 text-center text-sm text-destructive"
-                role="alert"
-              >
-                {error}
-              </div>
+              <div className="mb-oai-8"><Alert tone="error" title={error} /></div>
             ) : null}
 
             {children}
 
-            {footer ? <div className="mt-8 text-center text-sm text-muted">{footer}</div> : null}
+            {footer ? <div className="mt-oai-12 text-center text-oai-web-body-sm text-oai-text-secondary">{footer}</div> : null}
           </section>
         </div>
       </main>
     )
   }
 }
-
-/** Shared primary submit button classes for auth forms. */
-export const authSubmitClassName =
-  'inline-flex h-[52px] w-full items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-surface transition-opacity duration-200 ease-out-premium hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60'

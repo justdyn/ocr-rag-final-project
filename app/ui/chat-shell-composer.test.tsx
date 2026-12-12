@@ -70,7 +70,7 @@ let { renderChatShellThread } = await import('./chat-shell-thread-view.tsx')
 
 it('keeps the same header, dock and single composer when home becomes a thread', async () => {
   let noop = () => {}
-  function View(handle: import('remix/component').Handle<{ threaded: boolean; greeting: string }>) {
+  function View(handle: import('remix/component').Handle<{ threaded: boolean; greeting: string; sheet?: boolean }>) {
     return () => renderChatShellThread({
       authenticated: true, messages: [], knowledgeName: null,
       knowledgeId: handle.props.threaded ? 'kb' : null,
@@ -82,6 +82,7 @@ it('keeps the same header, dock and single composer when home becomes a thread',
       onDotRef: noop, spjDraft: null, spjDraftOpener: null, onSpjDraftOpen: noop,
       onSpjDraftClose: noop, onSpjGenerated: noop,
       homeGreeting: handle.props.greeting,
+      reviewerMode: handle.props.sheet ? 'sheet-chat' : 'none',
     })
   }
   let view = render(<View threaded={false} greeting="What's on your mind, Ada?" />)
@@ -99,6 +100,21 @@ it('keeps the same header, dock and single composer when home becomes a thread',
   assert.equal(dock.querySelectorAll('[data-composer]').length, 1)
   assert.equal(dock.getAttribute('data-empty'), 'false')
   assert.equal(header.textContent, 'Receipts')
+  await view.act(() => view.root.render(<View threaded sheet greeting="New greeting, Ada." />))
+  let column = view.$('[data-reviewer-column="sheet-chat"]')!
+  let textarea = view.$('textarea[aria-label="Message"]')!
+  assert.ok(column.contains(textarea))
+  assert.equal(view.$('[data-composer]'), composer)
+  assert.equal(view.$('[data-sheet-title]')?.textContent, 'Receipts')
+  assert.ok(column.querySelector('button[aria-label="Minimize chat"]'))
+  assert.ok(view.$('[data-file-reviewer][data-preview-hidden][inert]'))
+  for (let node: Element | null = textarea; node; node = node.parentElement) {
+    assert.ok(!node.matches('[hidden], [inert]'))
+    assert.doesNotMatch(node.getAttribute('style') ?? '', /display:\s*none|visibility:\s*hidden/)
+  }
+  let rules = (document.adoptedStyleSheets as unknown as FakeCSSStyleSheet[])
+    .flatMap(sheet => sheet.cssRules.map(rule => rule.cssText)).join('\n')
+  assert.match(rules, /data-reviewer-column="sheet-chat"[^{}]*\{[^}]*background:\s*var\(--color-oai-bg-primary\)/)
   await view.act(() => view.root.render(<View threaded={false} greeting="Ready when you are, Ada." />))
   assert.equal(view.$('header'), header)
   assert.equal(view.$('[data-composer-dock]'), dock)

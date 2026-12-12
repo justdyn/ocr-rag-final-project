@@ -1,9 +1,11 @@
+import { Alert } from './primitives/alert.tsx'
+import { Button, IconButton } from './primitives/button.tsx'
+import { TextInput, Textarea, fieldStyle } from './primitives/form-controls.tsx'
 import { navigate, on, ref, type Handle } from 'remix/component'
 
 import { routes } from '../routes.ts'
 import { formatCurrency } from '../utils/format-currency.ts'
 import { lockScroll, restoreFocus, trapTab } from '../utils/modal-focus.ts'
-import { animateButtonPending } from '../utils/motion.ts'
 import { buildSavePayload, computeLocalTotal, validateSpjStep } from '../utils/spj-form-state.ts'
 import {
   canAssignPhotoRole, matchPhotoRoles, photoFileError, withUploadedPhoto,
@@ -13,9 +15,9 @@ import { spbyFields } from '../utils/spby-fields.ts'
 import type { ChatMessage, SpjOutput } from '../utils/chat-types.ts'
 import { attachSpjEvidence, spjDetailsFromFields, type SpjDetails } from './spj-package-fields.tsx'
 import type { SpjDraftSerializable, SpjLineItem } from './spj-review-panel.tsx'
-import { Icon } from './icons.tsx'
+import { Icon, PrimitiveIcon } from './icons.tsx'
 import {
-  spjDraftAlertStyle, spjDraftBodyStyle, spjDraftDialogStyle, spjDraftFieldsStyle,
+  spjDraftBodyStyle, spjDraftDialogStyle, spjDraftFieldsStyle,
   spjDraftFooterStyle, spjDraftHeaderStyle, spjDraftLineStyle, spjDraftOverlayStyle,
   spjDraftStepNavStyle, spjDraftTabsStyle,
 } from './styles/spj/spj-draft-stepper-styles.ts'
@@ -57,10 +59,8 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
   let notice: string | null = null
   let dialogEl: HTMLElement | null = null
   let overlayEl: HTMLElement | null = null
-  let spinnerEl: HTMLElement | null = null
   let releaseScroll = () => {}
   let restoreInert: (() => void) | null = null
-  let spinnerControls: { stop(): void } | null = null
 
   function syncDraft(draft: SpjDraftSerializable) {
     initializedId = draft.id
@@ -117,8 +117,6 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
 
   function close() {
     overlayEl?.removeAttribute('data-open')
-    spinnerControls?.stop()
-    spinnerControls = null
     releaseScroll()
     releaseScroll = () => {}
     restoreInert?.()
@@ -199,7 +197,6 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
     busy = true
     notice = null
     handle.update()
-    handle.queueTask(() => { if (spinnerEl) spinnerControls = animateButtonPending(spinnerEl) })
     try {
       let response = await fetch(routes.spjOutput.generate.href({ draftId: draft.id }), {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
@@ -227,8 +224,6 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
       if (!handle.signal.aborted) notice = 'Draft gagal dibuat. Periksa koneksi lalu coba lagi.'
     } finally {
       busy = false
-      spinnerControls?.stop()
-      spinnerControls = null
       if (!handle.signal.aborted) handle.update()
     }
   }
@@ -249,7 +244,6 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
       window.removeEventListener('keydown', keydown)
       releaseScroll()
       restoreInert?.()
-      spinnerControls?.stop()
     })
   }
 
@@ -284,8 +278,8 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
           {confirmingClose ? <>
             <div mix={spjDraftBodyStyle}><h2 id="spj-discard-title">Tutup tanpa menyimpan?</h2></div>
             <footer mix={spjDraftFooterStyle}>
-              <button type="button" mix={[ref((node) => { cancelButton = node as HTMLButtonElement }), on('click', cancelClose)]}>Batal</button>
-              <button type="button" mix={on('click', close)}>Tutup</button>
+              <Button variant="outline" mix={ref((node) => { cancelButton = node as HTMLButtonElement })} onClick={cancelClose}>Batal</Button>
+              <Button variant="primary" onClick={close}>Tutup</Button>
             </footer>
           </> : <>
           <header mix={spjDraftHeaderStyle}>
@@ -296,19 +290,26 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
                 requestClose(routes.spj.review.href({ draftId: draft.id }))
               })}>Buka halaman penuh</a>
             </div>
-            <button type="button" aria-label="Tutup dialog" disabled={busy || uploading} mix={on('click', () => requestClose())}><Icon name="X" size={20} /></button>
+            <IconButton aria-label="Tutup dialog" icon={<Icon name="X" size={20} />} variant="ghost" disabled={busy || uploading} onClick={() => requestClose()} />
           </header>
           <nav aria-label="Langkah draft SPJ" mix={spjDraftStepNavStyle}>
-            {steps.map((label, index) => <button type="button" disabled={busy || uploading} aria-current={step === index + 1 ? 'step' : undefined}
-              mix={on('click', () => { if (index + 1 < step) { step = index + 1; notice = null; handle.update() } })}>
-              {index + 1}. {label}
-            </button>)}
+            <ol>
+              {steps.map((label, index) => {
+                let state = index + 1 < step ? 'completed' : index + 1 === step ? 'current' : 'upcoming'
+                let marker = <span data-step-marker="" aria-hidden="true">{state === 'completed' ? <PrimitiveIcon name="Check" size={12} /> : null}</span>
+                return <li data-state={state}>
+                  {state === 'completed'
+                    ? <button type="button" disabled={busy || uploading} mix={on('click', () => { step = index + 1; notice = null; handle.update() })}>{marker}{index + 1}. {label}</button>
+                    : <span aria-current={state === 'current' ? 'step' : undefined}>{marker}{index + 1}. {label}</span>}
+                </li>
+              })}
+            </ol>
           </nav>
           <div data-lenis-prevent="" mix={spjDraftBodyStyle}>
             {step === 1 ? <section aria-labelledby="spj-stepper-activity">
               <h3 id="spj-stepper-activity">Kegiatan</h3>
               <div mix={spjDraftFieldsStyle}>{activityFields.map(({ key, label }) => <label>{label}
-                <input value={details[0]?.[key] ?? ''} required maxLength={1000}
+                <TextInput id={`spj-activity-${key}`} value={details[0]?.[key] ?? ''} required maxLength={1000}
                   mix={on('input', (event) => {
                     details[0] = { ...details[0], [key]: event.currentTarget.value }
                     if (key === 'program') groups = groups.map((group) => ({ ...group, program: event.currentTarget.value }))
@@ -326,21 +327,21 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
               </div>
               <div id="spj-shop-panel" role="tabpanel" aria-label={groups[shopIndex]?.vendor || `Toko ${shopIndex + 1}`}>
                 <div mix={spjDraftFieldsStyle}>
-                  <label>Nama toko<input value={groups[shopIndex]?.vendor ?? ''} maxLength={1000}
+                  <label>Nama toko<TextInput id="spj-shop-name" value={groups[shopIndex]?.vendor ?? ''} maxLength={1000}
                     mix={on('input', (event) => { groups[shopIndex] = { ...groups[shopIndex], vendor: event.currentTarget.value }; handle.update() })} /></label>
                   {detailsFields.filter((field) => field.index === shopIndex).map(({ key, label }) => <label>{label}
-                    <input value={details[shopIndex]?.[key] ?? ''} required maxLength={1000}
+                    <TextInput id={`spj-shop-${key}`} value={details[shopIndex]?.[key] ?? ''} required maxLength={1000}
                       mix={on('input', (event) => { details[shopIndex] = { ...details[shopIndex], [key]: event.currentTarget.value }; handle.update() })} />
                   </label>)}
                 </div>
                 {selectedLines.map((line) => {
                   let index = lines.indexOf(line)
                   return <div key={index} mix={spjDraftLineStyle}>
-                    <label>Deskripsi<input value={line.desc}
+                    <label>Deskripsi<TextInput id={`spj-line-${index}-description`} value={line.desc}
                       mix={on('input', (event) => { lines[index] = { ...line, desc: event.currentTarget.value }; handle.update() })} /></label>
-                    <label>Qty<input type="number" min="0" step="1" inputMode="numeric" value={line.qty}
+                    <label>Qty<TextInput id={`spj-line-${index}-qty`} type="number" min="0" step="1" inputMode="numeric" value={line.qty}
                       mix={on('input', (event) => { lines[index] = { ...line, qty: Number.parseInt(event.currentTarget.value, 10) || 0 }; handle.update() })} /></label>
-                    <label>Harga satuan<input type="number" min="0" step="1" inputMode="numeric" value={line.unit_price}
+                    <label>Harga satuan<TextInput id={`spj-line-${index}-price`} type="number" min="0" step="1" inputMode="numeric" value={line.unit_price}
                       mix={on('input', (event) => { lines[index] = { ...line, unit_price: Number.parseInt(event.currentTarget.value, 10) || 0 }; handle.update() })} /></label>
                   </div>
                 })}
@@ -353,7 +354,7 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
                 {evidence.map((file) => {
                   let role = roles[file.id] ?? 'receipt'
                   return <div>
-                    <label>{file.name}<select disabled={file.receipt_hint || uploading}
+                    <label>{file.name}<select className={fieldStyle} disabled={file.receipt_hint || uploading}
                       mix={on('change', (event) => {
                         let nextRole = event.currentTarget.value as SpjEvidenceRole
                         if (!canAssignPhotoRole(file, nextRole)) return
@@ -375,7 +376,7 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
                     let label = slot === 'store_photo' ? 'Foto toko' : 'Foto barang'
                     return <div key={slot}>
                       <label>{label}
-                        <select disabled={uploading} mix={on('change', (event) => {
+                        <select className={fieldStyle} disabled={uploading} mix={on('change', (event) => {
                           let nextGroup = { ...group, [slot]: event.currentTarget.value }
                           clearReplacedNote(group, nextGroup)
                           groups[index] = nextGroup
@@ -398,7 +399,7 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
                   })}
                   {(() => {
                     let noteId = group.store_photo || group.goods_photo
-                    return <label>Keterangan<textarea rows={2} maxLength={1000} disabled={!noteId}
+                    return <label>Keterangan<Textarea id={`spj-note-${index}`} rows={2} maxLength={1000} disabled={!noteId}
                       value={notes[noteId ?? ''] ?? ''} mix={on('input', (event) => {
                         if (noteId) notes[noteId] = event.currentTarget.value
                         handle.update()
@@ -425,14 +426,11 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
               })}
             </section> : null}
           </div>
-          {notice ? <p role="alert" mix={spjDraftAlertStyle}>{notice}</p> : null}
+          {notice ? <div className="px-oai-12 pb-oai-6"><Alert tone="error" title={notice} /></div> : null}
           <footer mix={spjDraftFooterStyle}>
-            <button type="button" disabled={step === 1 || busy || uploading} mix={on('click', previous)}>Kembali</button>
-            {step < 4 ? <button type="button" data-primary="" disabled={busy || uploading} mix={on('click', next)}>Lanjut</button> :
-              <button type="button" data-primary="" disabled={busy} mix={on('click', () => { void generate() })}>
-                <span>Buat draft</span><span aria-hidden="true" hidden={!busy}
-                  mix={ref((node) => { spinnerEl = node as HTMLElement })}>◌</span>
-              </button>}
+            <Button variant="outline" disabled={step === 1 || busy || uploading} onClick={previous}>Kembali</Button>
+            {step < 4 ? <Button variant="primary" disabled={busy || uploading} onClick={next}>Lanjut</Button> :
+              <Button variant="primary" loading={busy} onClick={() => { void generate() }}>Buat draft</Button>}
           </footer>
           </>}
         </section>

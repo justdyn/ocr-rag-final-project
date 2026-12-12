@@ -288,3 +288,19 @@ describe('legacy ?conversation= on home', () => {
     )
   })
 })
+
+it('renders the sidebar preference and separator in the initial chat HTML', async () => {
+  const session = await loginCookie()
+  for (const url of [routes.home.href(), routes.chat.show.href({ conversationId: CONV.id })]) {
+    const response = await router.fetch(new Request('http://localhost' + url, {
+      headers: { cookie: session + '; tensho_sidebar=w%3D340%3Bc%3D0' },
+    }))
+    assert.equal(response.status, 200)
+    const html = await response.text()
+    assert.match(html, /data-sidebar-collapsed="false"[^>]*--sidebar-w:\s*340px/)
+    const separator = html.match(/<div role="separator"[^>]+>/)?.[0] ?? ''
+    assert.match(separator, /aria-label="Resize sidebar"/)
+    assert.match(separator, /aria-orientation="vertical"/)
+    assert.match(separator, /aria-valuenow="340"/)
+  }
+})

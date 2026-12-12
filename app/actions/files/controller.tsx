@@ -10,6 +10,7 @@ import {
   FilesApiError,
   getFileContent,
   getFileFields,
+  getFilePreview,
   getFileStatus,
   listFiles,
   uploadFile,
@@ -137,6 +138,24 @@ export default createController(routes.files, {
         let message = error instanceof Error ? error.message : 'File fields failed.'
         return Response.json({ error: message }, { status: 502 })
       }
+    },
+
+    async preview({ session, params, request }) {
+      let auth = requireAuthFromSession(session, routes.home.href())
+      if (auth instanceof Response) return auth
+
+      let headers = { 'Cache-Control': 'private, no-store' }
+      try {
+        let upstream = await getFilePreview(auth, params.fileId, request.signal)
+        if (upstream.status < 500) {
+          return new Response(upstream.body, {
+            status: upstream.status,
+            headers: { ...headers, 'Content-Type': 'application/json' },
+          })
+        }
+        await upstream.body?.cancel()
+      } catch { /* Treat a transport failure like an upstream outage. */ }
+      return Response.json({ error: 'File preview is unavailable.' }, { status: 502, headers })
     },
 
     async content({ session, params }) {
