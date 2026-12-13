@@ -33,6 +33,7 @@ async def generate_spj_output(
         # Same save as the review page: validates, recomputes every total server-side (client totals ignored).
         await update_spj_draft(draft_id, current_user, db, body)
         await db.refresh(draft)
+        raise HTTPException(status_code=409, detail="Draft not confirmed")
     fields = draft.fields if isinstance(draft.fields, dict) else {}
     if fields.get("below_threshold"):
         raise HTTPException(status_code=422, detail="Confidence below threshold")

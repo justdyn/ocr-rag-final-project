@@ -95,6 +95,7 @@ let imageAtt: ChatAttachment = {
 }
 
 describe('ChatMessageAttachments — lightbox behavior', () => {
+
   it('opens Office and PDF artifacts in the reviewer with separate downloads', async () => {
     let view = render(<ChatMessageAttachments attachments={[
       { ...imageAtt, file_id: 'sheet', filename: 'Budget_sheet.xlsx', content_type: null },

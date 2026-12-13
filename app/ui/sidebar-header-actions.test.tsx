@@ -103,8 +103,14 @@ describe('sidebar header actions collapsed Search', () => {
   })
 
   it('renders the measured library search row and chevron on its direct New action', () => {
-    const view = render(<LibraryPanel initialPage={{ items: [], total: 0, page: 1, limit: 10, has_more: false }} />)
+    const view = render(<LibraryPanel initialPage={{ items: [{
+      id: 'receipt', filename: 'nota.png', status: 'ready', extraction_method: 'ocr:tesseract',
+      ocr_confidence: 40, hash: null, meta: null, created_at: 0, updated_at: 0,
+    }], total: 1, page: 1, limit: 10, has_more: false }} />)
     try {
+      assert.match(view.container.textContent ?? '', /nota\.png/)
+      assert.doesNotMatch(view.container.textContent ?? '', /pembacaan citra|dikoreksi|receipt vision/i)
+      assert.equal(view.$('#library-vision-consent'), null)
       let search = view.$('#library-search')
       assert.ok(search)
       assert.match(search!.className, /rounded-oai-full/)
@@ -264,4 +270,13 @@ describe('sidebar header actions collapsed Search', () => {
     assert.match(collapsedRule, /&[^}]*\[data-collapsed=["']true["']\][^}]*display:\s*none/, 'collapsed conversations nav must have display:none when data-collapsed=true')
     collapsedView.cleanup()
   })
+})
+
+it('shows Pengguna in the sidebar only for admins', () => {
+  for (const role of ['admin', 'user']) {
+    const view = render(<ChatSidebar authenticated initialOpen userRole={role} />)
+    try {
+      assert.equal(Boolean(view.$('[data-sidebar-item][aria-label="Pengguna"]')), role === 'admin')
+    } finally { view.cleanup() }
+  }
 })

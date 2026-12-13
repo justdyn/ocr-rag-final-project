@@ -18,6 +18,8 @@ type Props = {
   children: RemixNode
   initialFocusId?: string
   actions?: RemixNode
+  closeLabel?: string
+  headerClose?: boolean
 }
 
 export function Dialog(handle: Handle<Props>) {
@@ -77,6 +79,7 @@ export function Dialog(handle: Handle<Props>) {
 
   return () => {
     let { id, title, trigger, variant = 'input', layout, children, actions, wide } = handle.props
+    let { closeLabel, headerClose } = handle.props
     let searchLayout = layout === 'search'
     let settingsLayout = layout === 'settings'
     return <>
@@ -100,11 +103,12 @@ export function Dialog(handle: Handle<Props>) {
         {(searchLayout || settingsLayout) ? <IconButton variant="ghost" size="md" aria-label="Close dialog"
           className={`absolute top-oai-4 z-10 grid size-8 place-items-center p-0 ${searchLayout ? 'end-[15px] top-[13px]! size-9!' : 'start-[9px] top-[11px]! size-9!'}`}
           icon={<Icon name="X" size={20} />} mix={on('click', dismiss)} /> : null}
+        {headerClose && <IconButton variant="ghost" aria-label={closeLabel ?? "Close dialog"} className="absolute end-oai-4 top-oai-4" icon={<Icon name="X" size={20} />} onClick={dismiss} />}
         <div className={`grid gap-oai-8 ${searchLayout ? 'h-full min-h-0 grid-rows-[minmax(0,1fr)]' : settingsLayout ? 'h-full min-h-0 grid-rows-[minmax(0,1fr)]' : 'p-oai-12'}`}>
           <h2 id={`${id}-title`} className={searchLayout || settingsLayout ? 'sr-only' : 'text-oai-web-heading-2'}>{title}</h2>
           {children}
         </div>
-        {searchLayout || settingsLayout ? null : <footer className="sticky bottom-0 flex flex-wrap justify-end gap-oai-4 border-t border-oai-border bg-oai-bg-primary p-oai-8">
+        {searchLayout || settingsLayout || headerClose ? null : <footer className="sticky bottom-0 flex flex-wrap justify-end gap-oai-4 border-t border-oai-border bg-oai-bg-primary p-oai-8">
           <Button variant="ghost" onClick={dismiss}>Close</Button>
           {actions}
         </footer>}

@@ -17,6 +17,13 @@ export const routes = route({
   register: form('register'),
   logout: post('logout'),
   // Owner file browser (hybrid Library) — RAG still chat-KB-scoped.
+  adminUsers: route({
+    index: get("/admin/users"),
+    list: get("/admin/users/list"),
+    create: post("/admin/users"),
+    update: patch("/admin/users/:userId"),
+    password: post("/admin/users/:userId/password"),
+  }),
   library: route({
     index: get('/library'),
   }),
@@ -42,6 +49,7 @@ export const routes = route({
         get: get('/llm-config'),
         put: put('/llm-config'),
       }),
+      llmConfigPublicKey: route({ get: get('/llm-config/public-key') }),
     }),
   }),
   // Upload/status/list BFF; GET index redirects to Library.

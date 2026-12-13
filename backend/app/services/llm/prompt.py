@@ -44,6 +44,7 @@ def build_source_blocks(chunks: list[QueryChunkResult]) -> tuple[str, list[dict]
                 "id": index,
                 "chunk_id": chunk.chunk_id,
                 "file_id": chunk.file_id,
+                "page": chunk.page,
                 "text": chunk.text,
                 "rrf_score": chunk.rrf_score,
                 "rerank_score": chunk.rerank_score,

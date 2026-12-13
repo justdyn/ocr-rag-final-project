@@ -39,7 +39,7 @@ export function sourceByCitationId(
 /** Display label for a citation source — filename when present, safe fallback otherwise. */
 export function citationFileLabel(source: ChatSource): string {
   let name = typeof source.filename === 'string' ? source.filename.trim() : ''
-  if (name) return name
   // Pre-fix persisted sources lack filename; avoid dumping raw UUIDs in the UI.
-  return 'Attached file'
+  let label = name || 'Attached file'
+  return source.page ? `${label} · hlm. ${source.page}` : label
 }

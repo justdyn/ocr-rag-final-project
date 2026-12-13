@@ -6,6 +6,7 @@ Run: backend/.venv/Scripts/python.exe backend/tests/test_account_surfaces_phase_
 from __future__ import annotations
 
 import asyncio
+import base64
 import os
 import sys
 import time
@@ -44,6 +45,8 @@ async def main() -> None:
     os.environ["LLM_MODEL"] = "gpt-4o-mini"
     os.environ["LLM_BASE_URL"] = "https://api.openai.com/v1"
     os.environ["ADMIN_BOOTSTRAP_EMAIL"] = "admin@example.com"
+    os.environ["LLM_KEK"] = base64.b64encode(b"t" * 32).decode()
+    os.environ["LLM_KEK_ID"] = "test-kek-v1"
     get_settings.cache_clear()
     clear_models_cache()
 
@@ -230,7 +233,7 @@ async def main() -> None:
         await update_llm_config(db, api_key=None, base_url=None, model="new/model")
 
         resolved = await resolve_llm_settings(db)
-        assert resolved.api_key == "sk-original-key", f"Partial PUT with None api_key must preserve existing key, got {resolved.api_key}"
+        assert resolved.api_key == "sk-original-key"
         assert resolved.base_url == "https://original.api/v1", f"Partial PUT with None base_url must preserve existing base_url, got {resolved.base_url}"
         assert resolved.model == "new/model", f"Partial PUT with model must update model, got {resolved.model}"
 
@@ -243,7 +246,7 @@ async def main() -> None:
         await update_llm_config(db, api_key="", base_url=None, model=None)
 
         resolved = await resolve_llm_settings(db)
-        assert resolved.api_key == "sk-env-test-key-1234", f"Empty string api_key must clear override and fall back to env, got {resolved.api_key}"
+        assert resolved.api_key == "sk-env-test-key-1234"
         assert resolved.base_url == "https://to-clear.api/v1", f"None base_url must preserve existing, got {resolved.base_url}"
         assert resolved.model == "to-clear/model", f"None model must preserve existing, got {resolved.model}"
 

@@ -753,13 +753,13 @@ def test_conversation_package_isolated_and_frozen(tmp_path, monkeypatch):
 
     monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
     uploaded = {}
-    monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://office.test")
+    monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://127.0.0.1:8085")
     monkeypatch.delenv("SPJ_ONLYOFFICE_JWT_SECRET", raising=False)
 
     def convert(url, *, data, files, **kwargs):
         import json
 
-        assert url == "http://office.test/converter/from-file"
+        assert url == "http://127.0.0.1:8085/converter/from-file"
         name, content = files["file"]
         uploaded[name] = content
         settings = json.loads(data["params"])
@@ -875,7 +875,7 @@ def test_conversation_package_isolated_and_frozen(tmp_path, monkeypatch):
             monkeypatch.delenv("SPJ_ONLYOFFICE_URL")
             assert (await c.get(f"{url}/export?preview=true")).status_code == 503
             assert (await c.get(url)).json() == finished.json()
-            monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://office.test")
+            monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://127.0.0.1:8085")
             preview = await c.get(f"{url}/export?preview=true")
             assert preview.status_code == 200, preview.text
             pages = PdfReader(BytesIO(preview.content)).pages

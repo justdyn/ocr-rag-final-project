@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from bisect import bisect_right
 from pathlib import Path
 from typing import Any
 
@@ -16,10 +17,11 @@ from app.core.sqlite import run_with_lock_retry
 from app.models.document_chunk import DocumentChunk
 from app.models.file import File
 from app.models.knowledge import KnowledgeFile
-from app.services.chunking import split_text
+from app.services.chunking import split_text_with_offsets
 from app.services.chroma_store import delete_file_collection, upsert_chunks
 from app.services.embeddings import embed_texts
 from app.services.extraction import ExtractionError, extract_file
+from app.services.ocr_correction import correct_ocr_pages
 from app.services.knowledge import invalidate_caches_for_file
 from app.services.spj_fields import extract_fields as extract_spj_fields
 
@@ -56,6 +58,16 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
 
         extension = Path(file_row.filename).suffix.lower()
         extracted = extract_file(path, extension=extension)
+        confidence = (extracted.meta or {}).get('ocr_page_confidence', {})
+        starts = extracted.page_starts or (0,)
+        ocr_pages = {
+            page: extracted.text[starts[int(page) - 1] + (page != '1'):
+                                 starts[int(page)] if int(page) < len(starts) else None]
+            for page in confidence
+        }
+        corrections = await correct_ocr_pages(
+            db, file_id=file_id, user_id=file_row.user_id, pages=ocr_pages, confidence=confidence,
+        ) if ocr_pages else {}
 
         # Pure sync compute — no DB read held across embed/Chroma below.
         fields = extract_spj_fields(
@@ -65,11 +77,16 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
             min_confidence=settings.spj_extract_min_confidence,
         )
 
-        chunks = split_text(
+        positioned_chunks = split_text_with_offsets(
             extracted.text,
             chunk_size=settings.chunk_size,
             chunk_overlap=settings.chunk_overlap,
         )
+        chunks = [text for _, text in positioned_chunks]
+        pages = [
+            bisect_right(extracted.page_starts, start) or None
+            for start, _ in positioned_chunks
+        ]
         for row in (extracted.meta or {}).get("receipt_rows", []):
             review = " | Needs review" if row["needs_review"] else ""
             page = f"Page {row.get('page', 1)}"
@@ -81,8 +98,16 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
             )
             if len(row_text) <= settings.chunk_size:
                 chunks.append(row_text)
+                pages.append(row.get("page"))
         if not chunks:
             raise ExtractionError("empty_chunks", "No chunks produced from extracted text")
+
+        methods = [
+            extracted.page_methods[page - 1]
+            if page is not None and extracted.page_methods
+            else extracted.extraction_method
+            for page in pages
+        ]
 
         # Clear previous vectors / chunk rows (reprocess-safe)
         delete_file_collection(file_id)
@@ -114,9 +139,10 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
             {
                 "file_id": file_id,
                 "chunk_index": index,
-                "extraction_method": extracted.extraction_method,
+                "extraction_method": methods[index],
+                **({"page": page} if page is not None else {}),
             }
-            for index in range(len(chunks))
+            for index, page in enumerate(pages)
         ]
         collection_name = upsert_chunks(
             file_id=file_id,
@@ -132,10 +158,11 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
                 id=str(uuid.uuid4()),
                 file_id=file_id,
                 chunk_index=index,
+                page=pages[index],
                 text=chunk_text,
                 chroma_collection=collection_name,
                 chroma_id=chroma_ids[index],
-                extraction_method=extracted.extraction_method,
+                extraction_method=methods[index],
                 meta={"char_count": len(chunk_text)},
                 created_at=now,
                 updated_at=now,
@@ -159,12 +186,16 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
             ready_row.status = "ready"
             ready_row.extraction_method = extracted.extraction_method
             ready_row.ocr_confidence = extracted.ocr_confidence
+            meta["ocr_corrected_pages"] = sorted(map(int, corrections))
             ready_row.data = {"text": extracted.text, "fields": fields}
+            if corrections:
+                ready_row.data = {**ready_row.data, "ocr_corrected_text": corrections}
             ready_row.meta = meta
             ready_row.updated_at = now
             await db.commit()
 
         await run_with_lock_retry(db, _persist_ready)
+        invalidate_caches_for_file(file_id, kb_ids)
 
     except ExtractionError as exc:
         await db.rollback()

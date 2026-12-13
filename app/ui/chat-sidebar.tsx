@@ -29,7 +29,7 @@ import { Menu } from './primitives/menu.tsx'
 import { Dialog } from './primitives/dialog.tsx'
 import { Tooltip } from './primitives/tooltip.tsx'
 
-export type ShellActiveNav = 'chat' | 'library' | 'profile' | 'help'
+export type ShellActiveNav = 'chat' | 'library' | 'admin-users' | 'profile' | 'help'
 
 export interface ChatSidebarProps extends SerializableProps {
   initialOpen?: boolean
@@ -49,6 +49,7 @@ function buildPrimaryNav(
   authenticated: boolean,
   activeNav: ShellActiveNav,
   activeConversationId: string | null,
+  userRole?: string,
 ): ShellNavItem[] {
   return [
     {
@@ -64,6 +65,7 @@ function buildPrimaryNav(
       label: SHELL_COPY.library,
       active: activeNav === 'library',
     },
+    ...(userRole === 'admin' ? [{ href: routes.adminUsers.index.href(), icon: 'User' as const, label: SHELL_COPY.adminUsers.title, active: activeNav === 'admin-users' }] : []),
   ]
 }
 
@@ -236,7 +238,7 @@ export const ChatSidebar = clientEntry(import.meta.url, function ChatSidebar(han
               </div>
             </div>
             <nav data-sidebar-nav="" mix={sidebarNavStyle}>
-              {buildPrimaryNav(authenticated, activeNav, activeConversationId).map(item => (
+              {buildPrimaryNav(authenticated, activeNav, activeConversationId, props.userRole).map(item => (
                 <SidebarNavItem key={item.label} {...item} />
               ))}
             </nav>

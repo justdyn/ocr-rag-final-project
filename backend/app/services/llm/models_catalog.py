@@ -103,7 +103,7 @@ async def _fetch_upstream_all(
         response = await client.get(url, headers=headers)
         if response.status_code >= 400:
             raise LLMProviderError(
-                f"Models upstream error {response.status_code}: {response.text[:500]}",
+                f"Models upstream request failed (HTTP {response.status_code}).",
                 status_code=response.status_code,
             )
         payload = response.json()
@@ -138,7 +138,7 @@ async def _fetch_openrouter_page(
         response = await client.get(url, headers=headers, params=params)
         if response.status_code >= 400:
             raise LLMProviderError(
-                f"Models upstream error {response.status_code}: {response.text[:500]}",
+                f"Models upstream request failed (HTTP {response.status_code}).",
                 status_code=response.status_code,
             )
         payload = response.json()

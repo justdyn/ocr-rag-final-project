@@ -26,11 +26,12 @@ class DocumentChunk(Base):
         String(36), ForeignKey("file.id", ondelete="CASCADE"), nullable=False, index=True
     )
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    page: Mapped[int | None] = mapped_column(Integer, nullable=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     # Chroma collection name, typically `file-{file_id}`
     chroma_collection: Mapped[str] = mapped_column(String(255), nullable=False)
     chroma_id: Mapped[str] = mapped_column(String(255), nullable=False)
-    # Denormalized from file for evaluation splits (PRD §3.2)
+    # Extraction method of the starting page, or of the file for unpaginated sources.
     extraction_method: Mapped[str | None] = mapped_column(String(64), nullable=True)
     meta: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)

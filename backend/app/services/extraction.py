@@ -13,10 +13,10 @@ from pypdf import PdfReader
 from app.core.config import get_settings
 from app.services.ocr import TesseractNotAvailableError, ocr_image, ocr_image_path
 
-# Average characters per page below this → treat PDF as scanned / OCR fallback.
+# Pages with less usable text need OCR.
 TEXT_LAYER_MIN_CHARS_PER_PAGE = 20
 
-ExtractionMethod = str  # text_layer | ocr:tesseract
+ExtractionMethod = str  # text_layer | ocr:tesseract | mixed (file only)
 
 
 @dataclass
@@ -26,6 +26,8 @@ class ExtractionResult:
     page_count: int | None = None
     ocr_confidence: float | None = None
     meta: dict | None = None
+    page_starts: tuple[int, ...] = ()
+    page_methods: tuple[ExtractionMethod, ...] = ()
 
 
 class ExtractionError(Exception):
@@ -76,6 +78,17 @@ def _extract_plain_text(path: Path) -> ExtractionResult:
     )
 
 
+def _join_pdf_pages(texts: list[str]) -> tuple[str, tuple[int, ...]]:
+    parts = [text.replace("\r\n", "\n").replace("\r", "\n") for text in texts]
+    starts = []
+    offset = 0
+    for index, part in enumerate(parts):
+        # The separator belongs to the next page, like the splitter's newline prefix.
+        starts.append(max(0, offset - 1) if index else 0)
+        offset += len(part) + 1
+    return "\n".join(parts), tuple(starts)
+
+
 def _extract_pdf(path: Path) -> ExtractionResult:
     try:
         reader = PdfReader(str(path))
@@ -93,28 +106,33 @@ def _extract_pdf(path: Path) -> ExtractionResult:
         except Exception:
             page_texts.append("")
 
-    combined = "\n".join(page_texts)
-    avg_chars = len(combined.strip()) / page_count
+    avg_chars = len("\n".join(page_texts).strip()) / page_count
 
-    if avg_chars >= TEXT_LAYER_MIN_CHARS_PER_PAGE:
+    ocr_indices = [
+        index for index, text in enumerate(page_texts)
+        if len(text.strip()) < TEXT_LAYER_MIN_CHARS_PER_PAGE
+    ]
+    if not ocr_indices:
+        combined, page_starts = _join_pdf_pages(page_texts)
         return ExtractionResult(
             text=combined,
             extraction_method="text_layer",
             page_count=page_count,
+            page_starts=page_starts,
             meta={
                 "text_layer_avg_chars_per_page": round(avg_chars, 2),
                 "text_layer_threshold": TEXT_LAYER_MIN_CHARS_PER_PAGE,
             },
         )
 
-    # Scanned / near-empty text layer → OCR fallback
-    return _ocr_pdf_pages(path, page_count=page_count, text_layer_avg=avg_chars)
+    return _ocr_pdf_pages(path, page_texts, ocr_indices, text_layer_avg=avg_chars)
 
 
 def _ocr_pdf_pages(
     path: Path,
+    texts: list[str],
+    ocr_indices: list[int],
     *,
-    page_count: int,
     text_layer_avg: float,
 ) -> ExtractionResult:
     try:
@@ -132,22 +150,22 @@ def _ocr_pdf_pages(
     except TesseractNotAvailableError as exc:
         raise ExtractionError(exc.code, str(exc)) from exc
 
-    texts: list[str] = []
-    confidences: list[float] = []
+    methods = ["text_layer"] * len(texts)
+    page_confidence: dict[str, float | None] = {}
     receipt_rows = []
     try:
         pdf = pdfium.PdfDocument(str(path))
         try:
-            for index in range(len(pdf)):
+            for index in ocr_indices:
                 page = pdf[index]
                 # ~150 DPI is enough for Latin OCR demos without huge bitmaps
                 bitmap = page.render(scale=150 / 72)
                 pil_image = bitmap.to_pil()
                 result = ocr_image(pil_image)
-                texts.append(result.text)
+                texts[index] = result.text
+                methods[index] = "ocr:tesseract"
                 receipt_rows.extend({**row, "page": index + 1} for row in result.rows or [])
-                if result.confidence is not None:
-                    confidences.append(result.confidence)
+                page_confidence[str(index + 1)] = result.confidence
         finally:
             pdf.close()
     except TesseractNotAvailableError as exc:
@@ -157,20 +175,24 @@ def _ocr_pdf_pages(
     except Exception as exc:
         raise ExtractionError("ocr_pdf_failed", f"PDF OCR failed: {exc}") from exc
 
-    text = "\n".join(texts)
+    text, page_starts = _join_pdf_pages(texts)
     if not text.strip():
         raise ExtractionError("empty_ocr", "OCR produced no text")
 
+    confidences = [value for value in page_confidence.values() if value is not None]
     avg_conf = sum(confidences) / len(confidences) if confidences else None
     return ExtractionResult(
         text=text,
-        extraction_method="ocr:tesseract",
-        page_count=page_count,
+        extraction_method="ocr:tesseract" if len(ocr_indices) == len(texts) else "mixed",
+        page_count=len(texts),
+        page_starts=page_starts,
+        page_methods=tuple(methods),
         ocr_confidence=avg_conf,
         meta={
             "text_layer_avg_chars_per_page": round(text_layer_avg, 2),
             "text_layer_threshold": TEXT_LAYER_MIN_CHARS_PER_PAGE,
             "ocr_fallback": True,
+            "ocr_page_confidence": page_confidence,
             "receipt_rows": receipt_rows,
         },
     )
@@ -192,7 +214,8 @@ def _extract_image(path: Path) -> ExtractionResult:
         extraction_method="ocr:tesseract",
         page_count=1,
         ocr_confidence=result.confidence,
-        meta={"source": "image", "receipt_rows": result.rows or []},
+        meta={"source": "image", "receipt_rows": result.rows or [],
+              "ocr_page_confidence": {"1": result.confidence}},
     )
 
 

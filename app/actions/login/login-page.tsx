@@ -4,10 +4,10 @@
 import type { Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
-import { AuthShell } from '../../ui/auth-shell.tsx'
-import { Button, focusOutline } from '../../ui/primitives/button.tsx'
+import { AuthShell, AuthSubmit } from '../../ui/auth-shell.tsx'
+import { focusOutline } from '../../ui/primitives/button.tsx'
 import { Document } from '../../ui/document.tsx'
-import { FormField } from '../../ui/form-field.tsx'
+import { AuthField, AuthPasswordField } from '../../ui/auth-field.tsx'
 import { Onboarding } from './onboarding.tsx'
 
 export type LoginPageProps = {
@@ -35,16 +35,16 @@ export function LoginPage(handle: Handle<LoginPageProps>) {
               No account?{' '}
               <a
                 href={routes.register.index.href()}
-                className={`font-semibold text-oai-text-primary underline-offset-2 hover:underline ${focusOutline}`}
+                className={`font-normal text-[#2F4FD8] underline-offset-2 hover:underline ${focusOutline}`}
               >
                 Create one
               </a>
             </>
           }
         >
-          <form method="post" action={action} className="grid gap-oai-8">
+          <form method="post" action={action} className="grid gap-oai-6">
             {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
-            <FormField
+            <AuthField
               id="email"
               name="email"
               label="Email"
@@ -52,16 +52,13 @@ export function LoginPage(handle: Handle<LoginPageProps>) {
               autocomplete="email"
               defaultValue={email}
             />
-            <FormField
+            <AuthPasswordField
               id="password"
               name="password"
               label="Password"
-              type="password"
               autocomplete="current-password"
             />
-            <Button type="submit" variant="primary" size="lg">
-              Sign in
-            </Button>
+            <AuthSubmit label="Sign in" />
           </form>
         </AuthShell>
       </Document>

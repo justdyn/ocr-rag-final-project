@@ -125,6 +125,15 @@ def convert_office(name: str, content: bytes) -> BytesIO:
     base = os.getenv("SPJ_ONLYOFFICE_URL", "").strip().rstrip("/")
     if not base:
         raise PackageError("Konverter Office belum dikonfigurasi (SPJ_ONLYOFFICE_URL).")
+    try:
+        endpoint = httpx.URL(base)
+    except httpx.InvalidURL as exc:
+        raise PackageError("Alamat konverter Office tidak valid.") from exc
+    if endpoint.scheme not in {"http", "https"} or endpoint.host not in {"127.0.0.1", "::1"}:
+        raise PackageError("Konverter Office harus menggunakan alamat loopback lokal.")
+    if endpoint.userinfo or endpoint.query or endpoint.fragment:
+        raise PackageError("Alamat konverter Office tidak valid.")
+    base = str(endpoint).rstrip("/")
     filetype = name.rsplit(".", 1)[1]
     params = {"filetype": filetype, "outputtype": "pdf", "title": name, "async": False}
     if filetype == "xlsx":

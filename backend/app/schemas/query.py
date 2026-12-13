@@ -21,6 +21,7 @@ class QueryRequest(BaseModel):
 class QueryChunkResult(BaseModel):
     chunk_id: str
     file_id: str
+    page: int | None = Field(default=None, ge=1)
     text: str
     rrf_score: float | None = Field(
         default=None,

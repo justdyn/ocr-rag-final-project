@@ -5,6 +5,7 @@
 import { on, type Handle } from 'remix/component'
 
 import { routes } from '../routes.ts'
+import { encryptLlmKey, type LlmKeyEnvelope, type LlmPublicKey } from './settings-llm-crypto.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
 import { Dialog } from './primitives/dialog.tsx'
 import { Tabs } from './primitives/tabs.tsx'
@@ -22,6 +23,7 @@ export interface SettingsModalProps {
 }
 
 type LlmConfigResponse = {
+  text_correction_enabled?: boolean
   configured: boolean
   key_suffix: string | null
   base_url: string | null
@@ -82,6 +84,7 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
   }
 
   function applyLlmResponse(data: LlmConfigResponse) {
+    llmConfig.text_correction_enabled = data.text_correction_enabled ?? false
     llmConfig.configured = data.configured
     llmConfig.key_suffix = data.key_suffix
     llmConfig.base_url = data.base_url ?? ''
@@ -107,14 +110,26 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
   }
 
   async function saveLlmConfig() {
+    let apiKey = llmConfig.api_key
+    llmConfig.api_key = ''
+    let keyInput = document.getElementById('settings-llm-key') as HTMLInputElement | null
+    if (keyInput) keyInput.value = ''
     llmConfig.saving = true
     llmConfig.error = null
     llmConfig.success = null
     handle.update()
     try {
-      let payload: { api_key?: string; base_url?: string; model?: string } = {}
-      // Only send fields that changed; omit field = leave unchanged; empty string = clear
-      if (llmConfig.api_key !== '') payload.api_key = llmConfig.api_key
+      let payload: { api_key_envelope?: LlmKeyEnvelope; base_url?: string; model?: string; text_correction_enabled?: boolean } = {
+        text_correction_enabled: llmConfig.text_correction_enabled,
+      }
+      if (apiKey) {
+        let keyResponse = await fetch(routes.settings.admin.llmConfigPublicKey.get.href(), {
+          method: 'GET', credentials: 'same-origin',
+        })
+        if (!keyResponse.ok) throw new Error('Could not prepare key encryption')
+        let keyInfo = await keyResponse.json() as LlmPublicKey
+        payload.api_key_envelope = await encryptLlmKey(apiKey, keyInfo.userId, keyInfo)
+      }
       if (llmConfig.base_url !== '') payload.base_url = llmConfig.base_url
       if (llmConfig.model !== '') payload.model = llmConfig.model
 
@@ -126,11 +141,11 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
       let data = (await response.json()) as LlmConfigResponse
       applyLlmResponse(data)
       llmConfig.source = 'db'
-      llmConfig.api_key = '' // Clear input after save
       llmConfig.success = 'Saved'
     } catch (e) {
       llmConfig.error = e instanceof Error ? e.message : 'Save failed'
     } finally {
+      apiKey = ''
       llmConfig.saving = false
       handle.update()
     }
@@ -142,8 +157,7 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
     llmConfig.success = null
     handle.update()
     try {
-      // Explicitly send empty string to clear the override
-      let response = await fetch(routes.settings.admin.llmConfig.put.href(), { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ api_key: '' }), credentials: 'same-origin' })
+      let response = await fetch(routes.settings.admin.llmConfig.put.href(), { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ api_key_envelope: null }), credentials: 'same-origin' })
       if (!response.ok) {
         let err = await response.json().catch(() => ({}))
         throw new Error(err.detail ?? err.error ?? 'Clear failed')
@@ -231,6 +245,7 @@ export function SettingsModal(handle: Handle<SettingsModalProps>) {
         onApiKeyInput={event => { llmConfig.api_key = (event.target as HTMLInputElement).value; handle.update() }}
         onBaseUrlInput={event => { llmConfig.base_url = (event.target as HTMLInputElement).value; handle.update() }}
         onModelChange={model => { llmConfig.model = model; llmConfig.success = null; handle.update() }}
+        onPrivacyChange={(key, enabled) => { llmConfig[key] = enabled; handle.update() }}
         onSave={saveLlmConfig} onClear={clearLlmKey} /> : null,
     }
     let tabs = NAV_ITEMS.filter(item => !item.adminOnly || isAdmin)
