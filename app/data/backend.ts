@@ -21,6 +21,8 @@ export type BackendFetchOptions = {
   accept?: string
   signal?: AbortSignal
   headers?: HeadersInit
+  /** Suppress URL diagnostics for requests whose query can contain personal data. */
+  quiet?: boolean
 }
 
 export async function backendFetch(
@@ -44,13 +46,13 @@ export async function backendFetch(
     headers.set('Authorization', `Bearer ${options.accessToken}`)
   }
 
-  console.log('[backendFetch] url:', url, 'method:', options.method ?? (options.body !== undefined ? 'POST' : 'GET'))
+  if (!options.quiet) console.log('[backendFetch] url:', url, 'method:', options.method ?? (options.body !== undefined ? 'POST' : 'GET'))
   let response = await fetch(url, {
     method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
     headers,
     body,
     signal: options.signal,
   })
-  console.log('[backendFetch] response.status:', response.status, 'response.ok:', response.ok)
+  if (!options.quiet) console.log('[backendFetch] response.status:', response.status, 'response.ok:', response.ok)
   return response
 }

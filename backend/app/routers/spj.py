@@ -25,7 +25,8 @@ from app.models.knowledge import Knowledge, KnowledgeFile
 from app.models.spj_draft import SpjDraft
 from app.core.config import get_settings
 from app.services.spj_revision import RevisionPrompt, propose_revision
-from app.services.spj_evidence import apply_package_edits, evidence_metadata
+from app.services.spj_slot_suggestions import suggest_draft_slots
+from app.services.spj_evidence import apply_package_edits, evidence_metadata, retain_suggested_slots
 from app.services.spj_package import (
     DEFAULT_SPBY_MAK, PackageError, freeze_package, prepare_package, spby_documents, spby_summary,
     validate_photo_files, with_spby_mak_defaults,
@@ -161,6 +162,13 @@ async def _create_draft(
     )
     db.add(draft)
     await db.commit()
+    await suggest_draft_slots(
+        db,
+        draft,
+        [row.data["text"] for row in member_files
+         if isinstance(row.data, dict) and isinstance(row.data.get("text"), str)],
+        min_confidence=get_settings().spj_extract_min_confidence,
+    )
     return _to_body(draft)
 
 
@@ -361,6 +369,7 @@ async def update_spj_draft(
                     if row.id in added
                 )]
         apply_package_edits(fields, body)
+        retain_suggested_slots(fields, original_fields)
         await _check_draft_photos(db, draft, fields)
         fields = with_spby_mak_defaults(fields)
     result = await db.execute(

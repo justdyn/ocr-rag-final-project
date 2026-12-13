@@ -78,12 +78,13 @@ describe('citationFileLabel', () => {
         file_id: 'f-uuid',
         text: 't',
         filename: 'notes.txt',
+        page: 3,
         rrf_score: null,
         rerank_score: null,
         extraction_method: null,
         rank: null,
       }),
-      'notes.txt',
+      'notes.txt · hlm. 3',
     )
     assert.equal(
       citationFileLabel({

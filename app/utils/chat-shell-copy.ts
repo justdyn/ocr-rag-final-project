@@ -1,5 +1,22 @@
 /** Grayscale shell copy — preserved verbatim per styleguide §3.5 (not Tensho tokens). */
 export const SHELL_COPY = {
+  adminUsers: {
+    title: "Pengguna", search: "Cari pengguna", clear: "Hapus pencarian", add: "Tambah pengguna",
+    edit: "Ubah pengguna", name: "Nama", role: "Peran", email: "Email", last_active_at: "Aktif terakhir",
+    created_at: "Dibuat", inactive: "Nonaktif", online: "Baru aktif", empty: "Tidak ada pengguna yang cocok.",
+    loading: "Memuat pengguna", save: "Simpan", close: "Tutup", cancel: "Batal", active: "Akun aktif",
+    password: "Kata sandi", newPassword: "Kata sandi baru (opsional)", show: "Tampilkan kata sandi",
+    hide: "Sembunyikan kata sandi", generate: "Buat otomatis", admin: "Admin", user: "Pengguna",
+    createdOn: (date: string) => `Dibuat pada ${date}`, deactivate: "Nonaktifkan",
+    confirm: (name: string) => `Nonaktifkan ${name}?`,
+    consequence: "Pengguna ini tidak akan bisa masuk lagi sampai diaktifkan kembali.",
+    duplicate: "Email sudah terdaftar. Gunakan email lain.",
+    saveError: "Pengguna gagal disimpan. Periksa isian dan coba lagi.",
+    passwordError: "Perubahan akun tersimpan. Kata sandi belum diubah. Coba simpan lagi.",
+    loadError: "Pengguna gagal dimuat. Coba lagi.", retry: "Coba lagi",
+    previous: "Sebelumnya", next: "Berikutnya", actions: "Tindakan",
+    page: (page: number, total: number) => `Halaman ${page} dari ${total}`,
+  },
   title: 'Tensho',
   modelName: 'Tensho',
   modelSearchPlaceholder: 'Search models',

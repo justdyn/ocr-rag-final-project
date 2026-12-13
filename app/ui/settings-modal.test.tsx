@@ -156,6 +156,68 @@ describe('settings-modal component', () => {
     view.cleanup()
   })
 
+  it('encrypts the entered key and clears the input on success and failure', async () => {
+    let pair = await crypto.subtle.generateKey(
+      { name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true,
+      ['encrypt', 'decrypt'],
+    )
+    let spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey))
+    let keyInfo = {
+      kid: 'rsa-test-v1', userId: 'admin-1',
+      publicKey: btoa(String.fromCharCode(...spki)),
+    }
+    let saved: Record<string, unknown> | undefined
+    let failPublicKey = false
+    let plaintext = 'sk-ui-test-secret-1234'
+    mockFetch = async (input, init) => {
+      let url = String(input)
+      if (url.includes('/models')) return Response.json({ items: [] })
+      if (url.includes('/public-key')) {
+        return failPublicKey ? Response.json({}, { status: 503 }) : Response.json(keyInfo)
+      }
+      if (init?.method === 'PUT') {
+        saved = JSON.parse(String(init.body)) as Record<string, unknown>
+        return Response.json({ configured: true, source: 'db', key_suffix: '1234' })
+      }
+      return Response.json({ configured: false, source: 'none' })
+    }
+
+    async function enterAndSubmit() {
+      let view = render(<SettingsModal {...makeProps({ userRole: 'admin' })} />)
+      let tab = [...view.$('dialog')!.querySelectorAll('button[role="tab"]')]
+        .find(item => item.textContent?.trim() === 'LLM / API')
+      assert.ok(tab)
+      ;(tab as HTMLButtonElement).click()
+      await new Promise(resolve => setImmediate(resolve))
+      let input = view.$('#settings-llm-key') as HTMLInputElement
+      assert.ok(input)
+      input.value = plaintext
+      input.dispatchEvent(new dom.Event('input', { bubbles: true }))
+      let save = [...view.$('dialog')!.querySelectorAll('button')]
+        .filter(item => item.textContent?.trim() === 'Save').at(-1)
+      assert.ok(save)
+      ;(save as HTMLButtonElement).click()
+      assert.equal(input.value, '')
+      await new Promise(resolve => setTimeout(resolve, 100))
+      view.cleanup()
+    }
+
+    try {
+      await enterAndSubmit()
+      assert.ok(saved)
+      assert.doesNotMatch(JSON.stringify(saved), /sk-ui-test-secret-1234/)
+      assert.ok((saved.api_key_envelope as { ciphertext?: string }).ciphertext)
+
+      saved = undefined
+      failPublicKey = true
+      await enterAndSubmit()
+      assert.equal(saved, undefined)
+    } finally {
+      mockFetch = async () => new Response('', { status: 200 })
+    }
+  })
+
   it('saves the selected default model only after Save', async () => {
     let saved: unknown
     mockFetch = async (input, init) => {
@@ -175,6 +237,8 @@ describe('settings-modal component', () => {
       button('LLM / API').click()
       await new Promise((resolve) => setImmediate(resolve))
       let picker = view.$('button[aria-labelledby^="settings-llm-model-label"]')
+      let switches = [...view.$('dialog')!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
+      assert.deepEqual(switches.map((input) => input.name), ['text_correction_enabled'])
       assert.ok(picker)
       picker.click()
       await new Promise((resolve) => setImmediate(resolve))

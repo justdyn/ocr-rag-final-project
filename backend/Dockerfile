@@ -19,15 +19,15 @@ COPY requirements.txt .
 # CPU-only torch first, so sentence-transformers doesn't pull multi-GB CUDA wheels
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install torch --index-url https://download.pytorch.org/whl/cpu \
- && pip install -r requirements.txt asyncpg==0.30.0
+ && pip install -r requirements.txt
 
 COPY . .
 
-RUN useradd --create-home --uid 1000 app && mkdir -p /app/data && chown -R app:app /app
+RUN useradd --create-home --uid 1000 app && mkdir -p /app/data /data && chown -R app:app /app /data
 USER app
 
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health').status==200 else 1)"
 
-CMD ["sh", "-c", "uvicorn app.tensho:app --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "uvicorn app.tensho:app --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY}"]

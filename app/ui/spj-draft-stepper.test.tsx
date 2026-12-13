@@ -22,6 +22,7 @@ globals.CSSStyleSheet = FakeCSSStyleSheet
 let { render } = await import('remix/component/test')
 let { routes } = await import('../routes.ts')
 let { SpjDraftStepper } = await import('./spj-draft-stepper.tsx')
+let { spjDetailsFromFields, spjSuggestedSlotsFromFields } = await import('./spj-package-fields.tsx')
 import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 
 function change(element: Element, type: 'change' | 'input' = 'change') {
@@ -53,12 +54,59 @@ function button(view: ReturnType<typeof render>, label: string): HTMLButtonEleme
 }
 
 async function tick() { await new Promise<void>((resolve) => setImmediate(resolve)) }
+async function confirmationResponse(input: RequestInfo | URL, init?: RequestInit): Promise<Response | null> {
+  let url = String(input)
+  if (url === routes.spj.update.href({ draftId: 'draft-1' })) return Response.json({})
+  if (url.startsWith(routes.spj.exportDraft.href({ draftId: 'draft-1' })))
+    return new Response('%PDF', { headers: { 'X-SPJ-Revision': '1.digest' } })
+  if (url === routes.spj.confirm.href({ draftId: 'draft-1' })) {
+    assert.equal(init?.method, 'POST')
+    assert.equal(new Headers(init?.headers).get('X-SPJ-Revision'), '1.digest')
+    return Response.json({ confirmed: true })
+  }
+  return null
+}
 async function press(view: ReturnType<typeof render>, label: string) {
   button(view, label).click()
   await tick()
 }
 
 describe('SpjDraftStepper', () => {
+  it('shows a suggestion in the existing editable field without replacing an extracted value', () => {
+    assert.equal(spjDetailsFromFields({
+      activity: '', program: 'Hasil OCR', suggestions: { activity: 'Saran kegiatan', program: 'Saran program' },
+    }).activity, 'Saran kegiatan')
+    assert.equal(spjDetailsFromFields({
+      activity: '', program: 'Hasil OCR', suggestions: { activity: 'Saran kegiatan', program: 'Saran program' },
+    }).program, 'Hasil OCR')
+  })
+
+  it('labels suggested fields, hides the label after edits, and restores it for the exact suggestion', async (t) => {
+    let draft = makeDraft({ fields: {
+      ...makeDraft().fields, activity: '', suggestions: { activity: 'Saran kegiatan', program: 'Saran program' },
+      suggested_slots: { activity: 'Saran kegiatan' },
+    } })
+    let view = render(<SpjDraftStepper draft={draft} opener={null} onClose={() => {}} onGenerated={() => {}} />)
+    t.after(view.cleanup)
+    assert.match(view.container.textContent ?? '', /Disarankan otomatis/)
+    let activity = view.container.querySelector<HTMLInputElement>('#spj-activity-activity')!
+    activity.value = 'Kegiatan petugas'
+    change(activity, 'input')
+    await tick()
+    assert.doesNotMatch(view.container.textContent ?? '', /Disarankan otomatis/)
+    activity.value = 'Saran kegiatan'
+    change(activity, 'input')
+    await tick()
+    assert.match(view.container.textContent ?? '', /Disarankan otomatis/)
+    assert.deepEqual(spjSuggestedSlotsFromFields({ activity: 'Saran kegiatan', suggested_slots: {
+      activity: 'Saran kegiatan', program: 'Saran program',
+    } }), { activity: 'Saran kegiatan', program: 'Saran program' })
+    assert.deepEqual(spjSuggestedSlotsFromFields({ activity: 'Dari OCR', suggestions: {
+      activity: 'Saran kegiatan',
+    } }), {})
+    assert.deepEqual(spjSuggestedSlotsFromFields({ activity: '' }), {})
+  })
+
   it('restores saved evidence roles, both photo selections and the note', async (t) => {
     let draft = makeDraft()
     draft.fields.evidence_notes = { store: 'Catatan tersimpan' }
@@ -103,6 +151,8 @@ describe('SpjDraftStepper', () => {
       }
     }
     globalThis.fetch = async (url, init) => {
+      let preflight = await confirmationResponse(url, init)
+      if (preflight) return preflight
       if (url === routes.spjOutput.generate.href({ draftId: draft.id })) {
         let payload = JSON.parse(String(init?.body))
         assert.equal(payload.evidence_roles['toko.png'], 'store_photo')
@@ -242,7 +292,11 @@ describe('SpjDraftStepper', () => {
     let originalFetch = globalThis.fetch
     let generated: unknown
     let body: Record<string, unknown> = {}
+    let calls: string[] = []
     globalThis.fetch = async (input, init) => {
+      calls.push(String(input))
+      let preflight = await confirmationResponse(input, init)
+      if (preflight) return preflight
       assert.equal(String(input), routes.spjOutput.generate.href({ draftId: 'draft-1' }))
       body = JSON.parse(String(init?.body))
       return Response.json({ message: { id: 'm2', role: 'assistant', content: 'Draft SPJ v1 siap diunduh.' },
@@ -267,6 +321,9 @@ describe('SpjDraftStepper', () => {
       assert.equal((body.lines as unknown[])?.length, 1)
       assert.equal((body.photo_groups as { vendor: string }[])[0].vendor, 'Toko Holand')
       assert.equal((body.details as { vendor?: string }).vendor, 'Toko Holand')
+      assert.deepEqual(calls, [routes.spj.update.href({ draftId: 'draft-1' }),
+        `${routes.spj.exportDraft.href({ draftId: 'draft-1' })}?preview=true&format=pdf`,
+        routes.spj.confirm.href({ draftId: 'draft-1' }), routes.spjOutput.generate.href({ draftId: 'draft-1' })])
       assert.equal((generated as { content: string }).content, 'Draft SPJ v1 siap diunduh.')
       assert.equal((generated as { spj_output: { files: unknown[] } }).spj_output.files.length, 3)
       view.cleanup()
@@ -276,7 +333,11 @@ describe('SpjDraftStepper', () => {
   for (let status of [422, 502]) {
     it(`keeps dialog open with backend ${status} message`, async () => {
       let originalFetch = globalThis.fetch
-      globalThis.fetch = async () => Response.json({ detail: 'Foto terdeteksi sebagai nota.' }, { status })
+      globalThis.fetch = async (input, init) => {
+        let preflight = await confirmationResponse(input, init)
+        if (preflight) return preflight
+        return Response.json({ detail: 'Foto terdeteksi sebagai nota.' }, { status })
+      }
       try {
         let view = render(<SpjDraftStepper draft={makeDraft()} opener={null} onClose={() => {}} onGenerated={() => {}} />)
         await press(view, 'Lanjut'); await press(view, 'Lanjut'); await press(view, 'Lanjut')

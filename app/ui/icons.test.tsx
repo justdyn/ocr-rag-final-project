@@ -49,6 +49,7 @@ describe('SDK icon rendering', () => {
   it('renders every glyph in the icon inventory', () => {
     let inventory = {
       ArrowDown: true, ArrowRight: true, ArrowUp: true, BookOpen: true, Chat: true,
+      Eye: true, EyeOff: true,
       Minus: true, DotsVertical: true, PictureInPicture: true, ExitFullView: true,
       Spreadsheet: true, DownloadTray: true,
       ChevronDown: true, ChevronLeft: true, ChevronRight: true, CircleQuestion: true,

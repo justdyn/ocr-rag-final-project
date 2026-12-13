@@ -41,8 +41,10 @@ class Settings(BaseModel):
     jwt_algorithm: str = Field(default="HS256")
     jwt_expire_minutes: int = Field(default=60 * 24 * 7)
 
-    # OCR provider switch (PRD §3.2): tesseract | cloud
+    # OCR uses the local Tesseract binary.
     ocr_engine: str = Field(default="tesseract")
+    # Provisional threshold on the Tesseract 0–100 scale. Revisit after the pilot.
+    ocr_low_confidence_threshold: float = Field(default=60, ge=0, le=100)
 
     # Upload limits (PRD does not specify; 25 MiB chosen for FYP demo)
     max_upload_bytes: int = Field(default=25 * 1024 * 1024)
@@ -61,7 +63,15 @@ class Settings(BaseModel):
     vector_weight: float = Field(default=0.5)
 
     # LLM (OpenAI-compatible cloud API — PRD §2.1 / Step 5)
-    llm_api_key: str | None = Field(default=None)
+    llm_api_key: str | None = Field(default=None, repr=False, exclude=True)
+    llm_key_rsa_private_key: str | None = Field(default=None, repr=False, exclude=True)
+    llm_key_rsa_kid: str | None = Field(default=None)
+    llm_kek: str | None = Field(default=None, repr=False, exclude=True)
+    llm_kek_id: str | None = Field(default=None)
+    llm_envelope_ttl_seconds: int = Field(default=120)
+    llm_key_rate_limit_requests: int = Field(default=10, ge=1)
+    llm_key_rate_limit_window_seconds: int = Field(default=60, ge=1)
+    trust_proxy_headers: bool = Field(default=False)
     llm_model: str = Field(default="gpt-4o-mini")
     llm_base_url: str = Field(default="https://api.openai.com/v1")
     llm_timeout_seconds: float = Field(default=120.0)
@@ -115,6 +125,7 @@ def get_settings() -> Settings:
         jwt_algorithm=os.getenv("JWT_ALGORITHM", "HS256"),
         jwt_expire_minutes=int(os.getenv("JWT_EXPIRE_MINUTES", str(60 * 24 * 7))),
         ocr_engine=os.getenv("OCR_ENGINE", "tesseract"),
+        ocr_low_confidence_threshold=float(os.getenv("OCR_LOW_CONFIDENCE_THRESHOLD", "60")),
         max_upload_bytes=int(
             os.getenv("MAX_UPLOAD_BYTES", str(25 * 1024 * 1024))
         ),
@@ -126,6 +137,14 @@ def get_settings() -> Settings:
         bm25_weight=float(os.getenv("BM25_WEIGHT", "0.5")),
         vector_weight=float(os.getenv("VECTOR_WEIGHT", "0.5")),
         llm_api_key=(os.getenv("LLM_API_KEY") or "").strip() or None,
+        llm_key_rsa_private_key=os.getenv("LLM_KEY_RSA_PRIVATE_KEY") or None,
+        llm_key_rsa_kid=(os.getenv("LLM_KEY_RSA_KID") or "").strip() or None,
+        llm_kek=(os.getenv("LLM_KEK") or "").strip() or None,
+        llm_kek_id=(os.getenv("LLM_KEK_ID") or "").strip() or None,
+        llm_envelope_ttl_seconds=int(os.getenv("LLM_ENVELOPE_TTL_SECONDS", "120")),
+        llm_key_rate_limit_requests=int(os.getenv("LLM_KEY_RATE_LIMIT_REQUESTS", "10")),
+        llm_key_rate_limit_window_seconds=int(os.getenv("LLM_KEY_RATE_LIMIT_WINDOW_SECONDS", "60")),
+        trust_proxy_headers=_env_bool("TRUST_PROXY_HEADERS", False),
         llm_model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
         llm_base_url=os.getenv(
             "LLM_BASE_URL", "https://api.openai.com/v1"

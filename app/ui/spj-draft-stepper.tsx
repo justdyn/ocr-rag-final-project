@@ -1,4 +1,5 @@
 import { Alert } from './primitives/alert.tsx'
+import { Badge } from './primitives/badge.tsx'
 import { Button, IconButton } from './primitives/button.tsx'
 import { TextInput, Textarea, fieldStyle } from './primitives/form-controls.tsx'
 import { navigate, on, ref, type Handle } from 'remix/component'
@@ -13,7 +14,7 @@ import {
 } from '../utils/spj-photo-roles.ts'
 import { spbyFields } from '../utils/spby-fields.ts'
 import type { ChatMessage, SpjOutput } from '../utils/chat-types.ts'
-import { attachSpjEvidence, spjDetailsFromFields, type SpjDetails } from './spj-package-fields.tsx'
+import { attachSpjEvidence, spjDetailsFromFields, spjSuggestedSlotsFromFields, type SpjDetails } from './spj-package-fields.tsx'
 import type { SpjDraftSerializable, SpjLineItem } from './spj-review-panel.tsx'
 import { Icon, PrimitiveIcon } from './icons.tsx'
 import {
@@ -44,6 +45,7 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
   let step = 1
   let shopIndex = 0
   let details: SpjDetails[] = []
+  let suggestedSlots: Partial<Record<'activity' | 'program' | 'purpose' | 'mak', string>> = {}
   let lines: SpjLineItem[] = []
   let evidence: { id: string; name: string; receipt_hint?: boolean }[] = []
   let selected: string[] = []
@@ -67,6 +69,7 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
     step = 1
     shopIndex = 0
     details = [spjDetailsFromFields(draft.fields), ...((draft.fields.additional_spby ?? []) as SpjDetails[])]
+    suggestedSlots = spjSuggestedSlotsFromFields(draft.fields)
     lines = (draft.fields.lines ?? []).map((line) => ({ ...line }))
     evidence = (draft.fields.evidence ?? []) as typeof evidence
     selected = (draft.fields.evidence_ids ?? evidence.map((file) => file.id)) as string[]
@@ -198,9 +201,36 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
     notice = null
     handle.update()
     try {
+      let payload = savePayload(draft)
+      let saved = await fetch(routes.spj.update.href({ draftId: draft.id }), {
+        method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload), signal: handle.signal,
+      })
+      let savedBody = await saved.json().catch(() => ({})) as { detail?: unknown }
+      if (!saved.ok) {
+        notice = typeof savedBody.detail === 'string' ? savedBody.detail : 'Draft gagal disimpan.'
+        return
+      }
+      let preview = await fetch(`${routes.spj.exportDraft.href({ draftId: draft.id })}?preview=true&format=pdf`, {
+        credentials: 'same-origin', signal: handle.signal,
+      })
+      if (!preview.ok || !preview.headers.get('X-SPJ-Revision')) {
+        let previewBody = await preview.json().catch(() => ({})) as { detail?: unknown }
+        notice = typeof previewBody.detail === 'string' ? previewBody.detail : 'Pratinjau PDF gagal dibuat.'
+        return
+      }
+      let confirmed = await fetch(routes.spj.confirm.href({ draftId: draft.id }), {
+        method: 'POST', credentials: 'same-origin', headers: { 'X-SPJ-Revision': preview.headers.get('X-SPJ-Revision')! },
+        signal: handle.signal,
+      })
+      let confirmBody = await confirmed.json().catch(() => ({})) as { detail?: unknown }
+      if (!confirmed.ok) {
+        notice = typeof confirmBody.detail === 'string' ? confirmBody.detail : 'Konfirmasi draft gagal.'
+        return
+      }
       let response = await fetch(routes.spjOutput.generate.href({ draftId: draft.id }), {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(savePayload(draft)), signal: handle.signal,
+        body: JSON.stringify(payload), signal: handle.signal,
       })
       let result = await response.json().catch(() => ({})) as {
         error?: unknown; detail?: unknown; message?: { id?: unknown; content?: unknown; role?: unknown }; spj_output?: unknown
@@ -308,7 +338,7 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
           <div data-lenis-prevent="" mix={spjDraftBodyStyle}>
             {step === 1 ? <section aria-labelledby="spj-stepper-activity">
               <h3 id="spj-stepper-activity">Kegiatan</h3>
-              <div mix={spjDraftFieldsStyle}>{activityFields.map(({ key, label }) => <label>{label}
+              <div mix={spjDraftFieldsStyle}>{activityFields.map(({ key, label }) => <label><span>{label}{suggestedSlots[key] === details[0]?.[key] ? <> <Badge>Disarankan otomatis</Badge></> : null}</span>
                 <TextInput id={`spj-activity-${key}`} value={details[0]?.[key] ?? ''} required maxLength={1000}
                   mix={on('input', (event) => {
                     details[0] = { ...details[0], [key]: event.currentTarget.value }
@@ -329,7 +359,7 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
                 <div mix={spjDraftFieldsStyle}>
                   <label>Nama toko<TextInput id="spj-shop-name" value={groups[shopIndex]?.vendor ?? ''} maxLength={1000}
                     mix={on('input', (event) => { groups[shopIndex] = { ...groups[shopIndex], vendor: event.currentTarget.value }; handle.update() })} /></label>
-                  {detailsFields.filter((field) => field.index === shopIndex).map(({ key, label }) => <label>{label}
+                  {detailsFields.filter((field) => field.index === shopIndex).map(({ key, label }) => <label><span>{label}{suggestedSlots[key as keyof typeof suggestedSlots] === details[shopIndex]?.[key] ? <> <Badge>Disarankan otomatis</Badge></> : null}</span>
                     <TextInput id={`spj-shop-${key}`} value={details[shopIndex]?.[key] ?? ''} required maxLength={1000}
                       mix={on('input', (event) => { details[shopIndex] = { ...details[shopIndex], [key]: event.currentTarget.value }; handle.update() })} />
                   </label>)}

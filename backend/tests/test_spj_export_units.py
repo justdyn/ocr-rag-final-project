@@ -126,7 +126,7 @@ def _fake_pdf():
 
 def test_convert_cache_retry_and_cap(tmp_path, monkeypatch):
     monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
-    monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://office.test")
+    monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://127.0.0.1:8085")
     monkeypatch.delenv("SPJ_ONLYOFFICE_JWT_SECRET", raising=False)
     monkeypatch.setattr(spj_convert.time, "sleep", lambda _: None)
     calls = []
@@ -154,7 +154,7 @@ def test_convert_cache_retry_and_cap(tmp_path, monkeypatch):
 
 def test_convert_gives_up_after_bounded_retries(tmp_path, monkeypatch):
     monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
-    monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://office.test")
+    monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://127.0.0.1:8085")
     monkeypatch.setenv("SPJ_ONLYOFFICE_RETRIES", "1")
     monkeypatch.setattr(spj_convert.time, "sleep", lambda _: None)
     calls = []
@@ -203,3 +203,17 @@ def test_convert_cache_ttl_expires_old_entries(tmp_path, monkeypatch):
     now[0] += 2 * 3600  # old is now 73 h idle, mid 2 h
     mod._cache_put(tmp_path / "new.pdf", b"%PDF-3")
     assert sorted(p.name for p in tmp_path.glob("*.pdf")) == ["mid.pdf", "new.pdf"]
+
+@pytest.mark.parametrize("endpoint", [
+    "http://office.test:8085", "http://192.168.1.20:8085",
+    "http://127.0.0.1@office.test:8085", "http://localhost:8085",
+])
+def test_office_conversion_rejects_non_loopback_before_sending(monkeypatch, endpoint):
+    monkeypatch.setenv("SPJ_ONLYOFFICE_URL", endpoint)
+
+    def unexpected_post(*args, **kwargs):
+        pytest.fail("The converter must not receive the document")
+
+    monkeypatch.setattr(spj_convert.httpx, "post", unexpected_post)
+    with pytest.raises(spj_convert.PackageError, match="loopback"):
+        spj_convert.convert_office("report.docx", b"synthetic document")

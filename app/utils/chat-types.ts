@@ -5,6 +5,7 @@
 import { isImageAttachmentName } from './composer-attachments.ts'
 
 export type ChatSource = {
+  page?: number | null
   id: number
   chunk_id: string
   file_id: string

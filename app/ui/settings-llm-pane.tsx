@@ -2,7 +2,7 @@
  * Settings → LLM / API pane (§3.5, admin-only). Presentational: state + fetches live in
  * settings-modal host. Loads/saves via routes.settings.admin.llmConfig.
  */
-import type { Handle } from 'remix/component'
+import { on, type Handle } from 'remix/component'
 
 import { ChatModelSelector } from './chat-shell/model-selector.tsx'
 import { SettingsField } from './settings-field.tsx'
@@ -10,6 +10,7 @@ import { Alert } from './primitives/alert.tsx'
 import { Button } from './primitives/button.tsx'
 
 export type LlmConfigFormState = {
+  text_correction_enabled?: boolean
   api_key: string
   base_url: string
   model: string
@@ -26,6 +27,7 @@ export interface LlmPaneProps {
   onApiKeyInput: (event: Event) => void
   onBaseUrlInput: (event: Event) => void
   onModelChange: (model: string) => void
+  onPrivacyChange: (key: 'text_correction_enabled', enabled: boolean) => void
   onSave: () => void
   onClear: () => void
 }
@@ -33,7 +35,7 @@ export interface LlmPaneProps {
 export function LlmPane(handle: Handle<LlmPaneProps>) {
   let catalogFailed = false
   return () => {
-    let { config, onApiKeyInput, onBaseUrlInput, onModelChange, onSave, onClear } = handle.props
+    let { config, onApiKeyInput, onBaseUrlInput, onModelChange, onPrivacyChange, onSave, onClear } = handle.props
     return (
       <div>
         <h3 className="border-b border-oai-border-light py-oai-6 text-lg leading-7 font-medium">LLM / API</h3>
@@ -92,6 +94,17 @@ export function LlmPane(handle: Handle<LlmPaneProps>) {
                   />
                 </div>
               )}
+              <div className="grid gap-oai-2 py-oai-4">
+                <label className="flex items-center gap-oai-2">
+                  <input type="checkbox" name="text_correction_enabled" checked={config.text_correction_enabled ?? false}
+                    aria-describedby="settings-ocr-privacy-hint"
+                    mix={on('change', event => onPrivacyChange('text_correction_enabled', event.currentTarget.checked))} />
+                  Correct low-confidence OCR text
+                </label>
+                <p id="settings-ocr-privacy-hint" className="text-oai-web-body-sm text-oai-text-secondary">
+                  Sends only masked OCR text to the LLM. Pattern matching may miss names and other identifiers.
+                </p>
+              </div>
               {config.error && <Alert tone="error" title={config.error} />}
               {config.success && <Alert tone="success" title={config.success} />}
               <div className="flex flex-wrap gap-oai-4">

@@ -3,6 +3,7 @@
  * Uses a mock backend via global fetch override — does not require a live FastAPI process.
  */
 import assert from 'node:assert/strict'
+import { parseHTML } from 'linkedom'
 import { after, before, describe, it } from 'node:test'
 
 import { nextSlideIndex } from './slide-show.tsx'
@@ -187,6 +188,9 @@ describe('Phase 7 Step 1 auth BFF', () => {
     assert.equal(response.status, 401)
     let html = await response.text()
     assert.match(html, /Invalid email or password/)
+    const { document } = parseHTML(html)
+    assert.equal(document.querySelector("#email")?.getAttribute("value"), "ada@example.com")
+    assert.match(document.querySelector("[role=alert]")?.textContent ?? "", /Invalid email or password/)
     assert.equal(response.headers.get('set-cookie'), null)
   })
 
@@ -267,5 +271,57 @@ describe('slideshow index wrap', () => {
     assert.equal(nextSlideIndex(1, 4), 2)
     assert.equal(nextSlideIndex(2, 4), 3)
     assert.equal(nextSlideIndex(3, 4), 0)
+  })
+})
+
+describe('auth page markup', () => {
+  for (const page of ['login', 'register'] as const) {
+    it(`keeps native ${page} form fields and the Tensho wordmark`, async () => {
+      const path = routes[page].index.href()
+      const response = await router.fetch(new Request('http://localhost' + path + (page === 'login' ? '?returnTo=%2Flibrary' : '')))
+      const { document } = parseHTML(await response.text())
+      const main = document.querySelector('[data-auth-form]')!
+      const logos = main.querySelectorAll('svg[data-respect-motion="true"]')
+      assert.equal(logos.length, 1)
+      const logo = logos[0]!
+      assert.ok(logo.querySelector('.tensho-letter'))
+      assert.ok(logo.classList.contains('mx-auto'))
+      assert.equal(logo.parentElement, main.firstElementChild)
+      assert.equal(logo, main.firstElementChild?.firstElementChild)
+      assert.ok(logo.nextElementSibling?.querySelector('h1'))
+      assert.ok(main.classList.contains('scheme-light'))
+      const form = main.querySelector('form')!
+      assert.equal(form.getAttribute('method'), 'post')
+      assert.equal(form.getAttribute('action'), routes[page].action.href())
+      const fields = page === 'register' ? ['name', 'email', 'password'] : ['email', 'password']
+      assert.deepEqual([...form.querySelectorAll('input:not([type=hidden])')].map(input => input.id), fields)
+      for (const field of fields) {
+        const input = form.querySelector('#' + field)!
+        assert.equal(input.getAttribute('name'), field)
+        assert.equal(input.getAttribute('autocomplete'), field === 'password' ? page === 'login' ? 'current-password' : 'new-password' : field)
+        assert.equal(input.getAttribute('placeholder'), ' ')
+        assert.ok(form.querySelector(`label[for="${field}"]`))
+      }
+      assert.equal(form.querySelector('#password')?.getAttribute('type'), 'password')
+      const toggle = form.querySelector('button[aria-label="Show password"]')!
+      assert.equal(toggle.getAttribute('aria-pressed'), 'false')
+      assert.equal(toggle.getAttribute('type'), 'button')
+      assert.ok(form.querySelector('button[type=submit]'))
+      if (page === 'login') assert.equal(form.querySelector('input[type=hidden][name=returnTo]')?.getAttribute('value'), '/library')
+    })
+  }
+
+  it('keeps the splash mounted with the form in both states', async () => {
+    for (const show of [false, true]) {
+      const response = await router.fetch(new Request('http://localhost/login' + (show ? '?welcome=1' : '')))
+      const { document } = parseHTML(await response.text())
+      const splash = document.querySelector('[data-auth-onboarding]')!
+      assert.equal(splash.getAttribute('data-show'), String(show))
+      assert.ok(document.querySelector('[data-auth-form] form'))
+      assert.ok(splash.querySelector('button[aria-label="Get started"]'))
+      assert.equal(splash.querySelector('a')?.getAttribute('href'), routes.register.index.href())
+      assert.equal(splash.querySelector('a')?.textContent, 'Create an account')
+      assert.doesNotMatch(splash.textContent ?? '', /wherever you are/)
+    }
   })
 })

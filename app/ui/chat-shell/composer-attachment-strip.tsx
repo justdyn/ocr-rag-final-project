@@ -62,11 +62,11 @@ export function ComposerAttachmentStrip(handle: Handle<ComposerAttachmentStripPr
           return (
             <li
               key={row.localId}
-              mix={composerThumbStyle}
-              data-failed={row.status === 'failed' ? 'true' : 'false'}
+              className="shrink-0"
               title={thumbLabel(row)}
               data-filename={row.filename}
             >
+              <div mix={composerThumbStyle} data-failed={row.status === 'failed' ? 'true' : 'false'}>
               <span className="sr-only">{thumbLabel(row)}</span>
               <button
                 type="button"
@@ -113,6 +113,8 @@ export function ComposerAttachmentStrip(handle: Handle<ComposerAttachmentStripPr
               >
                 <Icon name="X" size={12} />
               </button>
+              </div>
+              {row.status === 'ready' && row.fileId && <div>{row.fileId}</div>}
             </li>
           )
         })}
