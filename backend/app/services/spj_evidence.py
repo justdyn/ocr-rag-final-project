@@ -82,6 +82,30 @@ def apply_package_edits(fields: dict, body: dict) -> None:
     fields["photo_groups"] = normalized
 
 
+def retain_suggested_slots(fields: dict, original_fields: dict) -> None:
+    """Keep suggestion provenance only while saved values still match suggestions."""
+    suggested_slots = fields.get("suggested_slots")
+    if not isinstance(suggested_slots, dict):
+        suggestions = fields.get("suggestions")
+        suggested_slots = {
+            key: value for key, value in suggestions.items()
+            if key in ("activity", "program", "purpose", "mak")
+            and isinstance(value, str) and (
+                not isinstance(original_fields.get(key), str) or not original_fields[key].strip()
+            )
+        } if isinstance(suggestions, dict) else {}
+    suggested_slots = {
+        key: value for key, value in suggested_slots.items()
+        if key in ("activity", "program", "purpose", "mak")
+        and isinstance(value, str) and fields.get(key) == value
+    }
+    if suggested_slots:
+        fields["suggested_slots"] = suggested_slots
+    else:
+        fields.pop("suggested_slots", None)
+    fields.pop("suggestions", None)
+
+
 def _clean_details(details: Any) -> dict:
     if not isinstance(details, dict):
         raise HTTPException(status_code=422, detail="Invalid SPBY details")

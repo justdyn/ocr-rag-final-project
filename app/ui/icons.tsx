@@ -45,6 +45,8 @@ const glyphs = {
       clip-rule="evenodd"
     />
   ),
+  Eye: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" fill="none" stroke="currentColor" stroke-width="1.8" /><circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8" /></>,
+  EyeOff: <path d="m3 3 18 18M10 6.2a11 11 0 0 1 2-.2c6.5 0 10 6 10 6a16 16 0 0 1-3.1 3.5M6 7.8A16 16 0 0 0 2 12s3.5 6 10 6a11 11 0 0 0 3.8-.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />,
   ArrowRight: (
     <path
       fill-rule="evenodd"

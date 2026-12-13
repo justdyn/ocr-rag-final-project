@@ -398,6 +398,7 @@ Kolom uji merujuk pada file uji yang relevan di repositori. Tanda `-` berarti uj
 | KF-16 | Selesai | [auth.py](../../backend/app/routers/auth.py), [session.ts](../../app/middleware/session.ts) |
 | KF-18 | Selesai | [spj_revision.py](../../backend/app/services/spj_revision.py), [spj-revision-panel.tsx](../../app/ui/spj-revision-panel.tsx) |
 | KF-23 | Selesai | [admin.py](../../backend/app/routers/admin.py) |
+| Manajemen pengguna oleh admin | Selesai | [API admin](../../backend/tests/test_admin_users.py), [Panel pengguna](../../app/ui/admin-users-panel.tsx) |
 | Praproses citra beresolusi rendah | Direncanakan | [tesseract.py](../../backend/app/services/ocr/tesseract.py) (cakupan saat ini) |
 | Pembanding OCR Azure DI | Direncanakan | [Rencana pembandingan OCR](#rencana-pembandingan-ocr) |
 | KN-06 | Direncanakan | [Catatan KN-06](references/privasi-cloud.md), [receipt_vision.py](../../backend/app/services/llm/receipt_vision.py) |

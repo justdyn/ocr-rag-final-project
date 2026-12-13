@@ -63,7 +63,8 @@ export function ChatMessageAttachments(handle: Handle<ChatMessageAttachmentsProp
                   onPreview={(event, trigger) => openFileArtifact(file.id, event, trigger)} />
               </li>
             }
-            return <li key={att.file_id} mix={messageThumbStyle}>
+            return <li key={att.file_id} className="min-w-0">
+              <div mix={messageThumbStyle}>
               <button
                 type="button"
                 aria-label={`Preview ${att.filename}`}
@@ -95,6 +96,7 @@ export function ChatMessageAttachments(handle: Handle<ChatMessageAttachmentsProp
                   </span>
                 )}
               </button>
+              </div>
             </li>
           })}
         </ul>

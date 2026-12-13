@@ -33,7 +33,6 @@ import {
 import { Icon } from './icons.tsx'
 import { renderLibraryTableFooter } from './library/library-table-footer.tsx'
 import { Alert } from './primitives/alert.tsx'
-import { Button } from './primitives/button.tsx'
 import { FileTypeTile, type FileArtifactKind } from './primitives/file-artifact-card.tsx'
 import { SearchField } from './primitives/search-field.tsx'
 import { Menu } from './primitives/menu.tsx'

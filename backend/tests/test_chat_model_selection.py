@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import os
 from unittest.mock import AsyncMock, patch
 
 
@@ -39,6 +41,12 @@ async def check_stream() -> None:
     Session = async_sessionmaker(engine, expire_on_commit=False)
 
     async with Session() as db:
+        os.environ["LLM_KEK"] = base64.b64encode(b"c" * 32).decode()
+        os.environ["LLM_KEK_ID"] = "test-kek-v1"
+        get_settings.cache_clear()
+        from app.services.llm_key_crypto import encrypt_stored_key
+
+        encrypted_key = encrypt_stored_key("test-key", row_id="default")
         db.add(
             Conversation(
                 id="c1",
@@ -53,7 +61,7 @@ async def check_stream() -> None:
         )
         db.add(
             LlmConfig(
-                id="default", llm_api_key="test-key", llm_model="admin/default", updated_at=1
+                id="default", **encrypted_key, llm_model="admin/default", updated_at=1
             )
         )
         await db.commit()

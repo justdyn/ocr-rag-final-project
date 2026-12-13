@@ -84,9 +84,31 @@ const fileControlStyle = css({
 })
 
 export function spjDetailsFromFields(fields: Record<string, unknown>): SpjDetails {
+  const suggestions = fields.suggestions && typeof fields.suggestions === 'object'
+    ? fields.suggestions as Record<string, unknown>
+    : {}
   return Object.fromEntries(
-    Object.keys(details).map((key) => [key, typeof fields[key] === 'string' ? fields[key] : '']),
+    Object.keys(details).map((key) => [
+      key,
+      typeof fields[key] === 'string' && fields[key].trim()
+        ? fields[key]
+        : typeof suggestions[key] === 'string' ? suggestions[key] : '',
+    ]),
   )
+}
+
+export function spjSuggestedSlotsFromFields(fields: Record<string, unknown>): Partial<Record<'activity' | 'program' | 'purpose' | 'mak', string>> {
+  const stored = fields.suggested_slots && typeof fields.suggested_slots === 'object'
+    ? fields.suggested_slots as Record<string, unknown>
+    : null
+  const suggestions = fields.suggestions && typeof fields.suggestions === 'object'
+    ? fields.suggestions as Record<string, unknown>
+    : {}
+  const source = stored ?? Object.fromEntries(Object.entries(suggestions).filter(([key]) =>
+    ['activity', 'program', 'purpose', 'mak'].includes(key)
+      && !(typeof fields[key] === 'string' && fields[key].trim())))
+  return Object.fromEntries(Object.entries(source).filter(([key, value]) =>
+    ['activity', 'program', 'purpose', 'mak'].includes(key) && typeof value === 'string'))
 }
 
 type PackageProps = {

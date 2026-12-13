@@ -45,6 +45,8 @@ class OpenAICompatibleProvider:
         }
 
     def _payload(self, messages: list[dict[str, Any]], *, stream: bool) -> dict[str, Any]:
+        if any(not isinstance(message.get("content"), str) for message in messages):
+            raise LLMProviderError("LLM messages require text content.")
         return {
             "model": self.model,
             "messages": messages,
@@ -68,9 +70,8 @@ class OpenAICompatibleProvider:
                 json=self._payload(messages, stream=True),
             ) as response:
                 if response.status_code >= 400:
-                    body = (await response.aread()).decode("utf-8", errors="replace")
                     raise LLMProviderError(
-                        f"LLM upstream error {response.status_code}: {body[:500]}",
+                        f"LLM upstream request failed (HTTP {response.status_code}).",
                         status_code=response.status_code,
                     )
                 async for line in response.aiter_lines():
@@ -113,7 +114,7 @@ class OpenAICompatibleProvider:
             )
             if response.status_code >= 400:
                 raise LLMProviderError(
-                    f"LLM upstream error {response.status_code}: {response.text[:500]}",
+                    f"LLM upstream request failed (HTTP {response.status_code}).",
                     status_code=response.status_code,
                 )
             payload = response.json()

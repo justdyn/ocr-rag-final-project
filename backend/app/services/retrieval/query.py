@@ -218,6 +218,7 @@ async def run_query(
         QueryChunkResult(
             chunk_id=chunk.id,
             file_id=chunk.file_id,
+            page=chunk.page,
             text=chunk.text,
             rrf_score=round(rrf, 6) if rrf is not None else None,
             rerank_score=round(cosine, 6),

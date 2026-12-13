@@ -5,10 +5,10 @@ import type { Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
 import { loginHref } from '../../utils/login-href.ts'
-import { AuthShell } from '../../ui/auth-shell.tsx'
-import { Button, focusOutline } from '../../ui/primitives/button.tsx'
+import { AuthShell, AuthSubmit } from '../../ui/auth-shell.tsx'
+import { focusOutline } from '../../ui/primitives/button.tsx'
 import { Document } from '../../ui/document.tsx'
-import { FormField } from '../../ui/form-field.tsx'
+import { AuthField, AuthPasswordField } from '../../ui/auth-field.tsx'
 
 export type RegisterPageProps = {
   error?: string
@@ -37,15 +37,15 @@ export function RegisterPage(handle: Handle<RegisterPageProps>) {
               Already registered?{' '}
               <a
                 href={loginHref()}
-                className={`font-semibold text-oai-text-primary underline-offset-2 hover:underline ${focusOutline}`}
+                className={`font-normal text-[#2F4FD8] underline-offset-2 hover:underline ${focusOutline}`}
               >
                 Sign in
               </a>
             </>
           }
         >
-          <form method="post" action={action} className="grid gap-oai-8">
-            <FormField
+          <form method="post" action={action} className="grid gap-oai-6">
+            <AuthField
               id="name"
               name="name"
               label="Name"
@@ -54,7 +54,7 @@ export function RegisterPage(handle: Handle<RegisterPageProps>) {
               defaultValue={name}
               error={fieldErrors?.name}
             />
-            <FormField
+            <AuthField
               id="email"
               name="email"
               label="Email"
@@ -63,18 +63,15 @@ export function RegisterPage(handle: Handle<RegisterPageProps>) {
               defaultValue={email}
               error={fieldErrors?.email}
             />
-            <FormField
+            <AuthPasswordField
               id="password"
               name="password"
               label="Password"
-              type="password"
               autocomplete="new-password"
               error={fieldErrors?.password}
               hint="At least 8 characters."
             />
-            <Button type="submit" variant="primary" size="lg">
-              Create account
-            </Button>
+            <AuthSubmit label="Create account" />
           </form>
         </AuthShell>
       </Document>

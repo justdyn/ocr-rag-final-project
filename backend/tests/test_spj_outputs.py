@@ -29,7 +29,7 @@ from tests.test_spj_draft import NOW, _file, _setup
 
 
 def _fake_converter(monkeypatch, fail=False):
-    monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://office.test")
+    monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://127.0.0.1:8085")
     monkeypatch.delenv("SPJ_ONLYOFFICE_JWT_SECRET", raising=False)
 
     def convert(url, *, data, files, **kwargs):
@@ -95,12 +95,58 @@ def _tree(root: Path) -> list[str]:
         if (root / "spj_outputs").exists() else []
 
 
+async def _confirm(c, draft_id: str) -> None:
+    url = f"/api/spj/drafts/{draft_id}"
+    saved = await c.patch(url, json=_payload())
+    assert saved.status_code == 200, saved.text
+    preview = await c.get(f"{url}/export?preview=true&format=pdf")
+    assert preview.status_code == 200, preview.text
+    confirmed = await c.post(f"{url}/confirm", headers={"X-SPJ-Revision": preview.headers["x-spj-revision"]})
+    assert confirmed.status_code == 200, confirmed.text
+
+
+def test_generate_requires_confirmation_without_creating_package(tmp_path, monkeypatch):
+    async def run():
+        client, _, session = await _prepare(tmp_path, monkeypatch)
+        async with client as c:
+            draft = (await c.post("/api/conversations/chat-a/spj/draft")).json()
+            url = f"/api/spj/drafts/{draft['id']}"
+            saved = await c.patch(url, json=_payload())
+            assert saved.status_code == 200, saved.text
+            response = await c.post(f"{url}/generate", json=_payload())
+            assert response.status_code == 409
+            assert response.json()["detail"] == "Draft not confirmed"
+            async with session() as db:
+                assert await db.scalar(select(func.count()).select_from(SpjOutput)) == 0
+                assert await db.scalar(select(func.count()).select_from(Message)) == 0
+            assert _tree(tmp_path) == []
+            assert not (tmp_path / "spj-exports").exists()
+    asyncio.run(run())
+
+
+def test_unconfirmed_pdf_preview_still_works(tmp_path, monkeypatch):
+    async def run():
+        client, _, _ = await _prepare(tmp_path, monkeypatch)
+        async with client as c:
+            draft = (await c.post("/api/conversations/chat-a/spj/draft")).json()
+            url = f"/api/spj/drafts/{draft['id']}"
+            saved = await c.patch(url, json=_payload())
+            assert saved.status_code == 200, saved.text
+            preview = await c.get(f"{url}/export?preview=true&format=pdf")
+            assert preview.status_code == 200, preview.text
+            assert preview.headers["content-type"] == "application/pdf"
+            assert preview.headers["x-spj-revision"]
+            assert (await c.get(url)).json()["confirmed"] is False
+    asyncio.run(run())
+
+
 def test_generate_versions_download_hydration_and_outside_rag(tmp_path, monkeypatch):
     async def run():
         client, current, session = await _prepare(tmp_path, monkeypatch)
         async with client as c:
             draft = (await c.post("/api/conversations/chat-a/spj/draft")).json()
             url = f"/api/spj/drafts/{draft['id']}"
+            await _confirm(c, draft["id"])
             # client-sent totals are ignored: server recomputes 2 x 12500
             first = await c.post(f"{url}/generate", json={**_payload(totals=999999)})
             assert first.status_code == 200, first.text
@@ -162,9 +208,13 @@ def test_generate_versions_download_hydration_and_outside_rag(tmp_path, monkeypa
 
 def test_conversion_failure_rolls_back_everything(tmp_path, monkeypatch):
     async def run():
-        client, _, session = await _prepare(tmp_path, monkeypatch, fail=True)
+        client, _, session = await _prepare(tmp_path, monkeypatch)
         async with client as c:
             draft = (await c.post("/api/conversations/chat-a/spj/draft")).json()
+            await _confirm(c, draft["id"])
+            for cached in (tmp_path / "spj-exports" / "convert-cache").glob("*.pdf"):
+                cached.unlink()
+            _fake_converter(monkeypatch, fail=True)
             response = await c.post(f"/api/spj/drafts/{draft['id']}/generate", json=_payload())
             assert response.status_code == 502
             assert "Konverter" in response.json()["detail"]
@@ -180,6 +230,7 @@ def test_commit_failure_leaves_no_orphan_files(tmp_path, monkeypatch):
         client, _, session = await _prepare(tmp_path, monkeypatch)
         async with client as c:
             draft = (await c.post("/api/conversations/chat-a/spj/draft")).json()
+            await _confirm(c, draft["id"])
 
             def boom(*args, **kwargs):
                 raise OSError("disk full")
@@ -227,6 +278,7 @@ def test_concurrent_generates_get_distinct_versions(tmp_path, monkeypatch):
         client._transport.app.dependency_overrides[get_db] = override_get_db
         async with client as c:
             draft = (await c.post("/api/conversations/chat-a/spj/draft")).json()
+            await _confirm(c, draft["id"])
             url = f"/api/spj/drafts/{draft['id']}/generate"
             assert (await c.post(url, json=_payload())).status_code == 200
             results = await asyncio.gather(*(c.post(url, json=_payload()) for _ in range(3)))
@@ -245,6 +297,7 @@ def test_deleting_knowledge_removes_output_files(tmp_path, monkeypatch):
         client, _, session = await _prepare(tmp_path, monkeypatch)
         async with client as c:
             draft = (await c.post("/api/conversations/chat-a/spj/draft")).json()
+            await _confirm(c, draft["id"])
             assert (await c.post(f"/api/spj/drafts/{draft['id']}/generate", json=_payload())).status_code == 200
         assert _tree(tmp_path)
         async with session() as db:

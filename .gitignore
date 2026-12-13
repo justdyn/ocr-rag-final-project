@@ -15,6 +15,10 @@ tmp/
 
 # scripts
 scripts
+!backend/scripts/
+backend/scripts/*
+!backend/scripts/eval/
+!backend/scripts/eval/**
 
 # test-results-on-local-dev
 e2e

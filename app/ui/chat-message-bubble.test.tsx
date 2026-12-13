@@ -336,7 +336,7 @@ describe('ChatMessageBubble — user attachment thumbs', () => {
     let ul = view.container.querySelector('ul[aria-label="Attached files"]')!
     let ulRule = ruleFor(ul)
     assert.ok(ulRule.includes('wrap'), `thumb row wraps, got: ${ulRule}`)
-    let thumb = ul.querySelector('li')!
+    let thumb = ul.querySelector('button[aria-label^="Preview"]')!.parentElement!
     let thumbRule = ruleFor(thumb)
     assert.ok(thumbRule.includes('56px'), `thumb is a 56px tile, got: ${thumbRule}`)
     let backdrop = view.container.querySelector('div[popover="auto"]')!
