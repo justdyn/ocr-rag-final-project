@@ -89,6 +89,12 @@ export function applyChatSseFrame(
   if (assistantIndex < 0) return
   let current = state.messages[assistantIndex]!
 
+  if (event === 'attachments') {
+    let payload = data as { state?: string } | null
+    state.messages[assistantIndex] = { ...current, waitingForAttachments: payload?.state === 'waiting' }
+    return
+  }
+
   if (event === 'sources') {
     let payload = data as { sources?: ChatSource[]; conversation_id?: string }
     let sources = Array.isArray(payload.sources) ? payload.sources : []

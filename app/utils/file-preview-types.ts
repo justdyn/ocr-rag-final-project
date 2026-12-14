@@ -4,4 +4,4 @@ export type PreviewSheet = { name: string; max_row: number; max_col: number; col
 export type XlsxPreview = { file_id: string; kind: 'xlsx'; filename: string; sheets: PreviewSheet[]; images: { sheet: string; anchor: string; w: number; h: number }[]; truncated: boolean }
 export type DocxPreview = { file_id: string; kind: 'docx'; filename: string; html: string; truncated: boolean }
 export type FilePreview = XlsxPreview | DocxPreview
-export type PreviewCandidate = { id: string; filename: string; kind: 'xlsx' | 'docx' | 'pdf'; outputId?: string }
+export type PreviewCandidate = { id: string; filename: string; kind: 'xlsx' | 'docx' | 'pdf' | 'image'; outputId?: string }

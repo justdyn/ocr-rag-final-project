@@ -19,6 +19,7 @@ type Props = {
   streaming: boolean
   uploading: boolean
   uploadPending: boolean
+  canSend?: boolean
   attachments: RemixNode
   onInput: (value: string) => void
   onAttach: () => void
@@ -83,7 +84,7 @@ export function ComposerInput(handle: Handle<Props>) {
 
   return () => {
     let props = handle.props
-    let disabled = props.streaming || props.uploadPending || !props.draft.trim()
+    let disabled = props.streaming || !(props.canSend ?? (!props.uploadPending && props.draft.trim()))
     measure()
     return (
       <form

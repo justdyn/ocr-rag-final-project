@@ -4,7 +4,6 @@ import { Alert } from './primitives/alert.tsx'
  * Regular component (not clientEntry) — lives inside ChatShellMainPanel's hydrated tree.
  */
 import { on, ref, type Handle } from 'remix/component'
-
 import { routes } from '../routes.ts'
 import { COMPOSER_UPLOAD_CONCURRENCY, mapPool } from '../utils/async-pool.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
@@ -17,8 +16,8 @@ import {
   isUnpersistedUpload,
   previewStateForRow,
   previewUrlForFile,
-  readyAttachmentFileIds,
   revokePreviewUrl,
+  canSendTurn,
   sentAttachmentsFrom,
   type AttachmentPreview,
   type AttachmentPreviewState,
@@ -32,12 +31,15 @@ import {
 import { ACCEPTED_UPLOAD_ACCEPT, formatFileError, validateClientUpload } from '../utils/file-errors.ts'
 import {
   deleteLibraryFile,
+  FILE_STATUS_POLL_BACKOFF,
+  FILE_STATUS_POLL_MIN_MS,
   FILE_STATUS_POLL_MS,
   fetchFileStatus,
   postLibraryUpload,
 } from '../utils/file-upload-client.ts'
 import { bindFilesToChatKnowledge } from '../utils/implicit-knowledge.ts'
-import { createProgressThrottle } from '../utils/upload-progress.ts'
+import { createProgressThrottle, overallAttachmentProgress } from '../utils/upload-progress.ts'
+import { compressImageForUpload } from '../utils/image-compress.ts'
 import { ComposerInput } from './chat-shell/composer-input.tsx'
 import { ComposerAttachmentPreview } from './chat-shell/composer-attachment-preview.tsx'
 import { ComposerAttachmentStrip } from './chat-shell/composer-attachment-strip.tsx'
@@ -45,7 +47,6 @@ import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 import {
   composerSectionStyle,
 } from './styles/chat-shell/composer-styles.ts'
-
 export type ChatShellComposerProps = {
   authenticated: boolean
   knowledgeId: string | null
@@ -57,12 +58,12 @@ export type ChatShellComposerProps = {
   onScopeReady: (knowledgeId: string, knowledgeName: string) => void
   onSpjDraftOpen: (draft: SpjDraftSerializable, opener: HTMLButtonElement) => void
 }
-
 export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
   let draft = ''
   let fileInputEl: HTMLInputElement | null = null
   let attachments: ComposerAttachment[] = []
   let progressById = new Map<string, number>()
+  let serverProgressById = new Map<string, number>()
   let abortUploadByLocalId = new Map<string, () => void>()
   let stripTick: (() => void) | null = null
   let addedFileIds = new Set<string>()
@@ -74,37 +75,40 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
   let uploadNotice: { tone: 'error'; text: string } | null = null
   let spjDraftNotice: { tone: 'error'; text: string } | null = null
   let spjDraftLoading = false
-  let bindInFlight = false
-  let pollTimer: ReturnType<typeof setInterval> | null = null
+  let binding: Promise<void> | undefined
+  let uploadBatch = Promise.resolve()
+  let sending = false
+  let pollTimer: ReturnType<typeof setTimeout> | null = null
+  let pollDelay = FILE_STATUS_POLL_MIN_MS
   let lastReset = handle.props.resetGeneration
   // lastReset compared in render so New chat (resetGeneration++) clears attach state without remount.
-
   function bindStripTick(tick: (() => void) | null) {
     stripTick = tick
   }
-
   function progressOf(localId: string): number | null {
-    if (!progressById.has(localId)) return null
-    return progressById.get(localId) as number
+    let row = attachments.find((item) => item.localId === localId)
+    if (!row) return null
+    return overallAttachmentProgress(
+      row.status,
+      progressById.get(localId) ?? null,
+      serverProgressById.get(localId) ?? null,
+    )
   }
-
   function revokeAllPreviews() {
     for (let row of attachments) revokePreviewUrl(row.previewUrl)
   }
-
   function abortAllUploads() {
     for (let abort of abortUploadByLocalId.values()) abort()
     abortUploadByLocalId = new Map()
   }
-
   function dropLocalRow(localId: string) {
     let row = attachments.find((item) => item.localId === localId)
     if (row) revokePreviewUrl(row.previewUrl)
     attachments = attachments.filter((item) => item.localId !== localId)
     progressById.delete(localId)
+    serverProgressById.delete(localId)
     abortUploadByLocalId.delete(localId)
   }
-
   /** Unmount the unsent strip after send — do not DELETE; files stay on the chat KB. */
   function releaseDraftStrip() {
     closePreview()
@@ -113,7 +117,6 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
     progressById = new Map()
     uploadNotice = null
   }
-
   function openPreview(localId: string) {
     let row = attachments.find((item) => item.localId === localId)
     if (!row) return
@@ -131,7 +134,6 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
       if (closeBtn instanceof HTMLElement) closeBtn.focus()
     })
   }
-
   function closePreview() {
     let state = previewState
     if (!state) return
@@ -144,56 +146,54 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
       handle.queueTask(() => opener.focus())
     }
   }
-
   function removeDraftAttachment(localId: string) {
     if (previewState?.localId === localId) closePreview()
     let row = attachments.find((item) => item.localId === localId)
     if (!row) return
-
     abortUploadByLocalId.get(localId)?.()
     abortUploadByLocalId.delete(localId)
-
     let fileId = row.fileId
     let abortOnly = isUnpersistedUpload(row)
     dropLocalRow(localId)
     handle.update()
-
     if (abortOnly || !fileId) return
     addedFileIds.delete(fileId)
     void deleteLibraryFile(fileId)
   }
-
   function stopPoll() {
     if (pollTimer) {
-      clearInterval(pollTimer)
+      clearTimeout(pollTimer)
       pollTimer = null
     }
+    pollDelay = FILE_STATUS_POLL_MIN_MS
   }
-
   handle.signal.addEventListener('abort', () => {
     stopPoll()
     abortAllUploads()
     closePreview()
     revokeAllPreviews()
   })
-
   function patchAttachment(localId: string, patch: Partial<ComposerAttachment>) {
     attachments = attachments.map((row) =>
       row.localId === localId ? { ...row, ...patch } : row,
     )
   }
-
   function startPoll() {
     if (pollTimer) return
     if (!attachments.some((row) => isActiveAttachmentStatus(row.status) && row.fileId)) {
       return
     }
-    pollTimer = setInterval(() => {
-      void pollActive()
-    }, FILE_STATUS_POLL_MS)
+    scheduleNextPoll()
   }
-
-  async function pollActive() {
+  function scheduleNextPoll() {
+    let timer = pollTimer = setTimeout(async () => {
+      await pollActive(timer)
+      if (pollTimer !== timer) return
+      pollDelay = Math.min(FILE_STATUS_POLL_MS, pollDelay * FILE_STATUS_POLL_BACKOFF)
+      scheduleNextPoll()
+    }, pollDelay)
+  }
+  async function pollActive(timer: ReturnType<typeof setTimeout>) {
     let active = attachments.filter((row) => isActiveAttachmentStatus(row.status) && row.fileId)
     if (active.length === 0) {
       stopPoll()
@@ -203,51 +203,55 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
     await Promise.all(
       active.map(async (row) => {
         let status = await fetchFileStatus(row.fileId!)
-        if (!status) return
+        if (!status || pollTimer !== timer || !attachments.some((item) => item.localId === row.localId)) return
+        if (typeof status.progress === 'number') {
+          serverProgressById.set(row.localId, status.progress)
+        }
         patchAttachment(row.localId, {
           status: asAttachmentStatus(status.status),
           error: status.status === 'failed' ? formatFileError(status.error) : null,
         })
       }),
     )
+    if (pollTimer !== timer) return
     handle.update()
     if (!attachments.some((row) => isActiveAttachmentStatus(row.status))) {
       stopPoll()
       await maybeBindKnowledge()
     }
   }
-
   async function maybeBindKnowledge() {
-    if (bindInFlight) return
-    if (attachments.some((row) => isActiveAttachmentStatus(row.status))) return
-    let readyIds = readyAttachmentFileIds(attachments).filter((id) => !addedFileIds.has(id))
+    if (binding) return binding
+    if (attachments.some((row) => !row.fileId && row.status !== 'failed')) return
+    let readyIds = sentAttachmentsFrom(attachments).map((row) => row.fileId).filter((id) => !addedFileIds.has(id))
     if (readyIds.length === 0) return
-
-    bindInFlight = true
-    let readyNames = attachments
-      .filter((row) => row.status === 'ready')
-      .map((row) => row.filename)
-    let result = await bindFilesToChatKnowledge({
-      knowledgeId: sessionKnowledgeId ?? handle.props.knowledgeId,
-      knowledgeName: sessionKnowledgeName ?? handle.props.knowledgeName,
-      filenames: readyNames,
-      fileIds: readyIds,
-      createKnowledge: async (body) => postCreateKnowledgeJson(body),
-      addFile: postAddKnowledgeFileJson,
-    })
-    bindInFlight = false
-
-    if (!result.ok) {
-      uploadNotice = { tone: 'error', text: result.error }
+    let generation = lastReset
+    binding = (async () => {
+      let readyNames = attachments
+        .filter((row) => row.fileId && row.status !== 'failed')
+        .map((row) => row.filename)
+      let result = await bindFilesToChatKnowledge({
+        knowledgeId: sessionKnowledgeId ?? handle.props.knowledgeId,
+        knowledgeName: sessionKnowledgeName ?? handle.props.knowledgeName,
+        filenames: readyNames,
+        fileIds: readyIds,
+        createKnowledge: async (body) => postCreateKnowledgeJson(body),
+        addFile: postAddKnowledgeFileJson,
+      })
+      if (generation !== lastReset || handle.signal.aborted) return
+      if (!result.ok) {
+        uploadNotice = { tone: 'error', text: result.error }
+        handle.update()
+        return
+      }
+      for (let id of readyIds) addedFileIds.add(id)
+      sessionKnowledgeId = result.id
+      sessionKnowledgeName = result.name
+      handle.props.onScopeReady(result.id, result.name)
       handle.update()
-      return
-    }
-
-    for (let id of readyIds) addedFileIds.add(id)
-    sessionKnowledgeId = result.id
-    sessionKnowledgeName = result.name
-    handle.props.onScopeReady(result.id, result.name)
-    handle.update()
+    })()
+    let current = binding
+    try { await current } finally { if (binding === current) binding = undefined }
   }
 
   async function handleSpjDraft(opener: HTMLButtonElement) {
@@ -296,7 +300,10 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
       progressById.set(localId, fraction)
       stripTick?.()
     })
-    let upload = postLibraryUpload(file, report)
+    // Shrink large photos before they leave the browser (faster upload + OCR).
+    let payload = await compressImageForUpload(file)
+    if (handle.signal.aborted || !attachments.some((row) => row.localId === localId)) return
+    let upload = postLibraryUpload(payload, report)
     abortUploadByLocalId.set(localId, () => upload.abort())
     let result = await upload.done
     abortUploadByLocalId.delete(localId)
@@ -316,6 +323,8 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
       error: null,
     })
     handle.update()
+    // Start polling this file now instead of waiting for the whole batch.
+    startPoll()
   }
 
   async function handleComposerFiles(files: File[]) {
@@ -356,6 +365,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
     await maybeBindKnowledge()
   }
 
+
   function resetComposer() {
     stopPoll()
     abortAllUploads()
@@ -370,7 +380,9 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
     uploadNotice = null
     spjDraftNotice = null
     spjDraftLoading = false
-    bindInFlight = false
+    binding = undefined
+    uploadBatch = Promise.resolve()
+    sending = false
   }
 
   return () => {
@@ -416,7 +428,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
               let input = event.currentTarget
               let files = input.files ? Array.from(input.files) : []
               input.value = ''
-              if (files.length > 0) void handleComposerFiles(files)
+              if (files.length > 0 && !sending) uploadBatch = handleComposerFiles(files)
             }),
           ]}
         />
@@ -424,7 +436,8 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
           draft={draft}
           streaming={handle.props.streaming}
           uploadPending={attachPending}
-          uploading={uploading}
+          uploading={uploading || sending}
+          canSend={!sending && canSendTurn(draft, attachments)}
           onInput={(value) => {
             draft = value
             handle.update()
@@ -436,14 +449,30 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
             }
             fileInputEl?.click()
           }}
-          onSend={() => {
-            let query = draft.trim()
-            if (!query || handle.props.streaming || attachPending) return
-            let sent = sentAttachmentsFrom(attachments)
-            draft = ''
-            releaseDraftStrip()
+          onSend={async () => {
+            if (sending || handle.props.streaming || !canSendTurn(draft, attachments)) return
+            let query = draft.trim() || 'Review the attached files.'
+            let generation = lastReset
+            let picked = attachments.map((row) => row.localId)
+            sending = true
             handle.update()
-            handle.props.onSend(query, sent)
+            try {
+              await uploadBatch
+              await maybeBindKnowledge()
+              if (generation !== lastReset || handle.signal.aborted) return
+              if (picked.some((id) => !attachments.some((row) => row.localId === id))) return
+              let sent = sentAttachmentsFrom(attachments)
+              if (sent.length !== picked.length || sent.some((row) => !addedFileIds.has(row.fileId))) return
+              if (draft.trim() === query) draft = ''
+              stopPoll()
+              releaseDraftStrip()
+              handle.props.onSend(query, sent)
+            } finally {
+              if (generation === lastReset && !handle.signal.aborted) {
+                sending = false
+                handle.update()
+              }
+            }
           }}
           onSpjDraft={handle.props.authenticated && handle.props.conversationId && (sessionKnowledgeId ?? handle.props.knowledgeId)
             ? handleSpjDraft : undefined}

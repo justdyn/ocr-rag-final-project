@@ -76,7 +76,8 @@ export function ChatMessageBubble(handle: Handle<ChatMessageBubbleProps>) {
         <ChatCitationReveal key={key} citationId={id} source={sourceByCitationId(sources!, id)} />
       )
     }
-    let showThinking = streaming && !message.content
+    let waiting = streaming && message.waitingForAttachments
+    let showThinking = streaming && !message.content && !waiting
     let reveal = wasThinking && Boolean(message.content)
     wasThinking = showThinking
 
@@ -87,6 +88,8 @@ export function ChatMessageBubble(handle: Handle<ChatMessageBubbleProps>) {
             <div className="assistant-response" mix={reveal ? entranceFast() : undefined}>
               <MarkdownRender content={message.content} keyPrefix={message.localId} renderCitation={renderCitation} streaming={streaming} />
             </div>
+          ) : waiting ? (
+            <span mix={assistantPendingStyle}>Processing attachments…</span>
           ) : showThinking ? (
             <span mix={assistantPendingStyle}><Spinner decorative />{sources.length ? 'Analyzing sources…' : 'Thinking…'}</span>
           ) : null}
@@ -102,6 +105,7 @@ export function ChatMessageBubble(handle: Handle<ChatMessageBubbleProps>) {
           ) : null}
           {message.spj_output ? <ChatFileCards output={message.spj_output} /> : null}
         </div>
+        <span role="status" className="sr-only">{waiting ? 'Processing attachments…' : ''}</span>
         {message.content && !streaming ? (
           <div className="assistant-response-actions pointer-fine:pointer-events-none pointer-fine:opacity-0 group-hover/assistant:pointer-events-auto group-hover/assistant:opacity-100 group-focus-within/assistant:pointer-events-auto group-focus-within/assistant:opacity-100 any-pointer-coarse:pointer-events-auto any-pointer-coarse:opacity-100">
             <Tooltip id={`copy-${message.localId}`} label="Copy response" description="Copy to clipboard"

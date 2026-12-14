@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import UploadFile
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -137,29 +138,12 @@ async def create_file_from_upload(
             status_code=400,
         )
 
-    raw = await upload.read()
-    size = len(raw)
-    if size == 0:
-        raise FileServiceError("empty_upload", "Uploaded file is empty", status_code=400)
-    if size > settings.max_upload_bytes:
-        raise FileServiceError(
-            "file_too_large",
-            f"File exceeds max size of {settings.max_upload_bytes} bytes",
-            status_code=413,
-        )
-    if not content_matches_extension(raw, extension):
-        raise FileServiceError(
-            "file_content_mismatch",
-            "File content does not match the declared extension",
-            status_code=400,
-        )
-
     file_id = str(uuid.uuid4())
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     dest = settings.upload_dir / f"{file_id}{extension}"
-    dest.write_bytes(raw)
-
-    digest = hashlib.sha256(raw).hexdigest()
+    size, digest = await _stream_upload_to_disk(
+        upload, dest, extension=extension, max_bytes=settings.max_upload_bytes
+    )
     now = int(time.time())
     content_type = upload.content_type or MIME_BY_EXTENSION.get(extension)
 
@@ -189,6 +173,59 @@ async def create_file_from_upload(
     await run_with_lock_retry(db, _insert)
     await db.refresh(file_row)
     return file_row
+
+
+_UPLOAD_CHUNK = 1024 * 1024  # 1 MiB
+
+
+async def _stream_upload_to_disk(
+    upload: UploadFile, dest: Path, *, extension: str, max_bytes: int
+) -> tuple[int, str]:
+    """Stream the multipart file to disk in 1 MiB chunks.
+
+    - Never holds the whole file in memory (old code: ``await upload.read()``).
+    - Size cap enforced while streaming, so an oversized body is cut early.
+    - Magic bytes sniffed from the first chunk before anything is kept.
+    - SHA-256 computed incrementally; blocking disk I/O runs off the event loop.
+    - Written to ``*.part`` then atomically renamed, so ingestion never sees
+      a half-written blob; on any failure the partial file is removed.
+    """
+    tmp = dest.with_name(dest.name + ".part")
+    hasher = hashlib.sha256()
+    size = 0
+    handle = await run_in_threadpool(tmp.open, "wb")
+    try:
+        first = True
+        while True:
+            chunk = await upload.read(_UPLOAD_CHUNK)
+            if not chunk:
+                break
+            if first:
+                first = False
+                if not content_matches_extension(chunk, extension):
+                    raise FileServiceError(
+                        "file_content_mismatch",
+                        "File content does not match the declared extension",
+                        status_code=400,
+                    )
+            size += len(chunk)
+            if size > max_bytes:
+                raise FileServiceError(
+                    "file_too_large",
+                    f"File exceeds max size of {max_bytes} bytes",
+                    status_code=413,
+                )
+            hasher.update(chunk)
+            await run_in_threadpool(handle.write, chunk)
+        if size == 0:
+            raise FileServiceError("empty_upload", "Uploaded file is empty", status_code=400)
+        await run_in_threadpool(handle.close)
+        await run_in_threadpool(tmp.replace, dest)
+    except BaseException:
+        handle.close()
+        tmp.unlink(missing_ok=True)
+        raise
+    return size, hasher.hexdigest()
 
 
 def _image_predicate():

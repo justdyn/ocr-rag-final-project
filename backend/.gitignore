@@ -4,6 +4,9 @@ data/
 *.sqlite
 *.sqlite3
 
+# private keys
+llm_key_rsa.pem
+
 # Python
 __pycache__/
 *.py[cod]

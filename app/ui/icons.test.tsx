@@ -51,7 +51,7 @@ describe('SDK icon rendering', () => {
       ArrowDown: true, ArrowRight: true, ArrowUp: true, BookOpen: true, Chat: true,
       Eye: true, EyeOff: true,
       Minus: true, DotsVertical: true, PictureInPicture: true, ExitFullView: true,
-      Spreadsheet: true, DownloadTray: true,
+      Spreadsheet: true, ImageFile: true, DownloadTray: true,
       ChevronDown: true, ChevronLeft: true, ChevronRight: true, CircleQuestion: true,
       ComposeEditSquare: true, DotsHorizontal: true, FileDocument: true, Key: true,
       Logout: true, Pencil: true, PlusComposer: true, Search: true, Settings: true,

@@ -103,6 +103,7 @@ export function previewCandidates(messages: { attachments?: { file_id: string; f
       if (/\.xlsx$/i.test(file.filename) || file.content_type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') kind = 'xlsx'
       else if (/\.docx$/i.test(file.filename) || file.content_type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') kind = 'docx'
       else if (/\.pdf$/i.test(file.filename) || file.content_type === 'application/pdf') kind = 'pdf'
+      else if (/\.(png|jpe?g)$/i.test(file.filename) || file.content_type === 'image/png' || file.content_type === 'image/jpeg') kind = 'image'
       if (kind) candidates.set(file.file_id, { id: file.file_id, filename: file.filename, kind })
     }
     for (let file of message.spj_output?.files ?? []) {
