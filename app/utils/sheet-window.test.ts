@@ -7,13 +7,15 @@ const cell = (r: number, c: number, v: string | null, t?: PreviewCell['t']): Pre
 const sheet = (cells: PreviewCell[], merges: string[] = []): PreviewSheet => ({ name: 'Sheet', max_row: 30, max_col: 12, col_widths: { A: 4, B: 18, F: 24 }, row_heights: { '2': 30 }, merges, cells })
 
 describe('file reviewer utilities', () => {
-  it('allowlists Office and PDF artifacts in the current thread', () => {
+  it('allowlists Office, PDF and PNG/JPEG artifacts in the current thread', () => {
     let found = previewCandidates([{ attachments: [
       { file_id: 'f1', filename: 'budget.xlsx', content_type: null },
       { file_id: 'f2', filename: 'notes.pdf', content_type: 'application/pdf' },
       { file_id: 'f3', filename: 'receipt.png', content_type: 'image/png' },
     ], spj_output: { id: 'o1', files: [{ kind: 'docx', filename: 'letter.docx' }, { kind: 'pdf', filename: 'letter.pdf' }] } }])
-    assert.deepEqual(found.map((file) => file.id), ['f1', 'f2', 'spj:o1:docx', 'spj:o1:pdf'])
+    assert.deepEqual(found.map((file) => file.id), ['f1', 'f2', 'f3', 'spj:o1:docx', 'spj:o1:pdf'])
+    assert.equal(found.find((file) => file.id === 'f3')?.kind, 'image')
+    assert.equal(previewCandidates([{ attachments: [{ file_id: 'g', filename: 'anim.gif', content_type: 'image/gif' }] }]).length, 0)
   })
   it('converts Excel width and point dimensions', () => {
     assert.equal(colPx(8.43), 64)

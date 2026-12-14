@@ -56,15 +56,15 @@ export function ComposerAttachmentStrip(handle: Handle<ComposerAttachmentStripPr
         {rows.map((row) => {
           let progress = handle.props.progressOf(row.localId)
           let showRing = isActiveAttachmentStatus(row.status)
-          let indeterminate = row.status !== 'uploading'
+          // Always determinate: upload bytes + server ingestion stages are merged
+          // into one 0..1 value by the composer (see overallAttachmentProgress).
+          let indeterminate = false
           let fraction = progress ?? 0
           let percent = Math.round(fraction * 100)
           return (
             <li
               key={row.localId}
               className="shrink-0"
-              title={thumbLabel(row)}
-              data-filename={row.filename}
             >
               <div mix={composerThumbStyle} data-failed={row.status === 'failed' ? 'true' : 'false'}>
               <span className="sr-only">{thumbLabel(row)}</span>
@@ -114,7 +114,6 @@ export function ComposerAttachmentStrip(handle: Handle<ComposerAttachmentStripPr
                 <Icon name="X" size={12} />
               </button>
               </div>
-              {row.status === 'ready' && row.fileId && <div>{row.fileId}</div>}
             </li>
           )
         })}

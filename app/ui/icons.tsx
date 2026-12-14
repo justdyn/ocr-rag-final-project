@@ -37,6 +37,7 @@ const glyphs = {
   PictureInPicture: <><path d="M5 4.85h14a1.15 1.15 0 0 1 1.15 1.15v12A1.15 1.15 0 0 1 19 19.15H5A1.15 1.15 0 0 1 3.85 18V6A1.15 1.15 0 0 1 5 4.85Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13 12h5.5v5H13z" fill="none" stroke="currentColor" stroke-width="1.7"/></>,
   ExitFullView: <path d="M9 4v5H4M15 20v-5h5M4 4l6 6m10 10-6-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />,
   Spreadsheet: <path d="M5 3.85h14A1.15 1.15 0 0 1 20.15 5v14A1.15 1.15 0 0 1 19 20.15H5A1.15 1.15 0 0 1 3.85 19V5A1.15 1.15 0 0 1 5 3.85ZM4 9h16M4 15h16M9 4v16m6-16v16" fill="none" stroke="currentColor" stroke-width="1.5"/>,
+  ImageFile: <><rect x="3.85" y="4.85" width="16.3" height="14.3" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="10" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m4.5 17.5 4.6-4.6 3.2 3.2 2.6-2.6 4.6 4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></>,
   DownloadTray: <><path d="M12 3v11m0 0 4-4m-4 4-4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></>,
   ArrowDown: (
     <path

@@ -94,6 +94,8 @@ let imageAtt: ChatAttachment = {
   text_excerpt: null,
 }
 
+let gifAtt: ChatAttachment = { ...imageAtt, file_id: 'file-gif', filename: 'anim.gif', content_type: 'image/gif' }
+
 describe('ChatMessageAttachments — lightbox behavior', () => {
 
   it('opens Office and PDF artifacts in the reviewer with separate downloads', async () => {
@@ -126,8 +128,24 @@ describe('ChatMessageAttachments — lightbox behavior', () => {
     }
   })
 
-  it('opens on thumb click, closes on dismiss, reopens on a second click', async () => {
+  it('opens PNG/JPEG thumbs in the file reviewer instead of the lightbox', async () => {
     let view = render(<ChatMessageAttachments attachments={[imageAtt]} />)
+    let opened: unknown[] = []
+    function capture(event: Event) { opened.push((event as CustomEvent).detail) }
+    window.addEventListener('file-reviewer:open', capture)
+    try {
+      let thumb = view.$('button[aria-label="Preview receipt.png"]')!
+      await view.act(() => click(thumb))
+      assert.deepEqual(opened, [{ id: 'file-img', trigger: thumb, pointer: false }])
+      assert.equal(view.container.querySelector('div[popover="auto"]')?.hasAttribute('data-popover-open'), false)
+    } finally {
+      window.removeEventListener('file-reviewer:open', capture)
+      view.cleanup()
+    }
+  })
+
+  it('opens on thumb click, closes on dismiss, reopens on a second click', async () => {
+    let view = render(<ChatMessageAttachments attachments={[gifAtt]} />)
     let isOpen = () =>
       view.container.querySelector('div[popover="auto"]')?.hasAttribute('data-popover-open') ??
       false
@@ -135,14 +153,14 @@ describe('ChatMessageAttachments — lightbox behavior', () => {
     assert.ok(backdrop, 'popover host is always mounted')
     assert.equal(isOpen(), false, 'starts closed')
 
-    let thumb = view.$('button[aria-label="Preview receipt.png"]')
+    let thumb = view.$('button[aria-label="Preview anim.gif"]')
     assert.ok(thumb, 'thumb button rendered')
 
     await view.act(() => click(thumb!))
     assert.equal(isOpen(), true, 'popover opens on thumb click')
     assert.match(
       view.container.querySelector('div[popover="auto"]')?.getAttribute('aria-label') ?? '',
-      /receipt\.png/,
+      /anim\.gif/,
     )
     assert.ok(view.$('button[data-preview-close]'), 'panel content rendered inside popover')
 

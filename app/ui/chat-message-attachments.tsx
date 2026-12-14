@@ -57,7 +57,7 @@ export function ChatMessageAttachments(handle: Handle<ChatMessageAttachmentsProp
           {handle.props.attachments.map((att) => {
             let href = routes.files.content.href({ fileId: att.file_id })
             let [file] = previewCandidates([{ attachments: [att] }])
-            if (!attachmentIsImage(att) && file) {
+            if (!attachmentIsImage(att) && file && file.kind !== 'image') {
               return <li key={att.file_id} className="w-full min-w-0">
                 <FileArtifactCard filename={att.filename} downloadHref={href} kind={file.kind}
                   onPreview={(event, trigger) => openFileArtifact(file.id, event, trigger)} />
@@ -71,6 +71,11 @@ export function ChatMessageAttachments(handle: Handle<ChatMessageAttachmentsProp
                 mix={[
                   composerThumbOpenStyle,
                   on('click', (event) => {
+                    // PNG/JPEG open in the shared file reviewer; other images keep the lightbox.
+                    if (file?.kind === 'image') {
+                      openFileArtifact(file.id, event, event.currentTarget as HTMLButtonElement)
+                      return
+                    }
                     openAttachment = att
                     handle.update()
                     if (!dialogEl) return

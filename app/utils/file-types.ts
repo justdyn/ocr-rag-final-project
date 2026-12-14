@@ -44,6 +44,8 @@ export type FileStatusRecord = {
   status: FileStatusValue
   extraction_method: string | null
   error: string | null
+  /** 0..1 ingestion stage progress while processing; null when unknown. */
+  progress?: number | null
 }
 
 export type FileFieldsRecord = {

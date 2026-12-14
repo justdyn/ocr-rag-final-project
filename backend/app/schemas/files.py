@@ -44,3 +44,7 @@ class FileStatusResponse(BaseModel):
         default=None,
         description="Machine-readable failure code from file.meta.error when status=failed",
     )
+    progress: float | None = Field(
+        default=None,
+        description="0..1 ingestion stage progress while pending/processing (in-process only)",
+    )

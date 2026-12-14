@@ -47,6 +47,8 @@ class Settings(BaseModel):
     ocr_low_confidence_threshold: float = Field(default=60, ge=0, le=100)
 
     # Upload limits (PRD does not specify; 25 MiB chosen for FYP demo)
+    attachment_wait_timeout_s: float = Field(default=120, gt=0)
+    ingest_concurrency: int = Field(default=2, ge=1)
     max_upload_bytes: int = Field(default=25 * 1024 * 1024)
 
     # Embedding / chunking defaults
@@ -126,6 +128,8 @@ def get_settings() -> Settings:
         jwt_expire_minutes=int(os.getenv("JWT_EXPIRE_MINUTES", str(60 * 24 * 7))),
         ocr_engine=os.getenv("OCR_ENGINE", "tesseract"),
         ocr_low_confidence_threshold=float(os.getenv("OCR_LOW_CONFIDENCE_THRESHOLD", "60")),
+        attachment_wait_timeout_s=float(os.getenv("ATTACHMENT_WAIT_TIMEOUT_S", "120")),
+        ingest_concurrency=int(os.getenv("INGEST_CONCURRENCY", "2")),
         max_upload_bytes=int(
             os.getenv("MAX_UPLOAD_BYTES", str(25 * 1024 * 1024))
         ),

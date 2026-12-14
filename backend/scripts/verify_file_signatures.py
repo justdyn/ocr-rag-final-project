@@ -28,10 +28,10 @@ class _FakeUpload:
     def __init__(self, filename: str, data: bytes) -> None:
         self.filename = filename
         self.content_type = "application/octet-stream"
-        self._data = data
+        self._data = io.BytesIO(data)
 
-    async def read(self) -> bytes:
-        return self._data
+    async def read(self, size: int = -1) -> bytes:
+        return self._data.read(size)
 
 
 def _minimal_docx_bytes() -> bytes:

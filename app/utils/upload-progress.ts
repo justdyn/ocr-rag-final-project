@@ -43,3 +43,26 @@ export function createProgressThrottle(
     }, wait)
   }
 }
+
+/**
+ * One 0..1 value across both phases so the ring never resets to 0:
+ *   uploading  → 0 .. UPLOAD_WEIGHT   (real XHR bytes)
+ *   pending    → UPLOAD_WEIGHT        (queued for ingestion)
+ *   processing → UPLOAD_WEIGHT .. 1   (server stage: OCR → chunk → embed)
+ */
+export const UPLOAD_WEIGHT = 0.4
+
+export function overallAttachmentProgress(
+  status: string,
+  uploadFraction: number | null,
+  serverFraction: number | null,
+): number {
+  let clamp = (v: number) => Math.min(1, Math.max(0, v))
+  if (status === 'ready') return 1
+  if (status === 'uploading') return clamp(uploadFraction ?? 0) * UPLOAD_WEIGHT
+  if (status === 'pending') return UPLOAD_WEIGHT
+  if (status === 'processing') {
+    return UPLOAD_WEIGHT + clamp(serverFraction ?? 0.05) * (1 - UPLOAD_WEIGHT)
+  }
+  return clamp(uploadFraction ?? 0)
+}

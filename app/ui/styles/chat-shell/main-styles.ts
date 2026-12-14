@@ -30,11 +30,6 @@ export const reviewerHostStyle = css({
   '&[data-reviewer="full-chat"][data-reviewer-sheet], &[data-reviewer="full-chat"]:has([data-reviewer-pane="xlsx"])': { '--reviewer-bottom-chrome': '56px', '--reviewer-top-chrome': '96px' },
   '&[data-card-opening] > [data-reviewer-column="full-chat"], &[data-card-opening] > [data-floating-chat]': { opacity: 0 },
   '&[data-preview-opening] > [data-file-reviewer], & [data-reviewer-incoming]': { opacity: 0 },
-  '@media (prefers-reduced-motion: no-preference)': {
-    '&[data-reviewer-track-motion]:not([data-reviewer="none"])': {
-      transition: 'grid-template-columns var(--motion-base) var(--ease-out)',
-    },
-  },
   '&[data-reviewer="split"]': { gridTemplateColumns: 'minmax(456px, 1fr) clamp(420px, var(--reviewer-width, 100%), max(420px, calc(100% - 456px)))' },
   '&[data-reviewer="full"], &[data-reviewer="full-chat"]': { gridTemplateColumns: '0px minmax(0, 1fr)' },
   '&[data-reviewer="sheet-chat"]': { gridTemplateColumns: 'minmax(0, 1fr) 0px' },

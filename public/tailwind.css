@@ -10,6 +10,7 @@
     --color-white: #fff;
     --spacing: 0.25rem;
     --container-sm: 24rem;
+    --container-md: 28rem;
     --container-xl: 36rem;
     --container-3xl: 48rem;
     --container-6xl: 72rem;
@@ -501,6 +502,9 @@
   .m-0 {
     margin: calc(var(--spacing) * 0);
   }
+  .m-auto {
+    margin: auto;
+  }
   .m-oai-8 {
     margin: var(--spacing-oai-8);
   }
@@ -653,6 +657,9 @@
   .h-0 {
     height: calc(var(--spacing) * 0);
   }
+  .h-1\/2 {
+    height: calc(1 / 2 * 100%);
+  }
   .h-6 {
     height: calc(var(--spacing) * 6);
   }
@@ -764,6 +771,9 @@
   .w-0\.5 {
     width: calc(var(--spacing) * 0.5);
   }
+  .w-1\/2 {
+    width: calc(1 / 2 * 100%);
+  }
   .w-1\/3 {
     width: calc(1 / 3 * 100%);
   }
@@ -850,6 +860,9 @@
   }
   .max-w-full {
     max-width: 100%;
+  }
+  .max-w-md {
+    max-width: var(--container-md);
   }
   .max-w-none {
     max-width: none;
@@ -1213,6 +1226,9 @@
       background-color: color-mix(in oklab, var(--color-oai-accent-red) 12%, transparent);
     }
   }
+  .bg-oai-bg-elevated-secondary {
+    background-color: var(--color-oai-bg-elevated-secondary);
+  }
   .bg-oai-bg-primary {
     background-color: var(--color-oai-bg-primary);
   }
@@ -1291,6 +1307,9 @@
   .bg-center {
     background-position: center;
   }
+  .object-contain {
+    object-fit: contain;
+  }
   .object-cover {
     object-fit: cover;
   }
@@ -1305,6 +1324,9 @@
   }
   .p-\[4px\] {
     padding: 4px;
+  }
+  .p-oai-1 {
+    padding: var(--spacing-oai-1);
   }
   .p-oai-2 {
     padding: var(--spacing-oai-2);
@@ -1746,11 +1768,18 @@
   .scheme-light {
     color-scheme: light;
   }
+  .opacity-0 {
+    opacity: 0%;
+  }
   .opacity-100 {
     opacity: 100%;
   }
   .shadow-oai-01 {
     --tw-shadow: 0 4px 16px var(--tw-shadow-color, #0000000D);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .shadow-oai-200 {
+    --tw-shadow: 0 2px 4px -1px var(--tw-shadow-color, rgb(0 0 0 / 8%));
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   }
   .ring {
@@ -2287,6 +2316,11 @@
           background-color: var(--color-oai-bg-secondary);
         }
       }
+    }
+  }
+  .data-\[loaded\]\:opacity-100 {
+    &[data-loaded] {
+      opacity: 100%;
     }
   }
   .data-\[loading\=true\]\:opacity-60 {

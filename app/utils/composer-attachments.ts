@@ -108,9 +108,13 @@ export function readyAttachmentFileIds(rows: ComposerAttachment[]): string[] {
 /** File summary captured at send time — before releaseDraftStrip clears the strip. */
 export type SentAttachment = { fileId: string; filename: string }
 
+export function canSendTurn(draft: string, rows: ComposerAttachment[]): boolean {
+  return !rows.some((row) => row.status === 'failed') && (draft.trim().length > 0 || rows.length > 0)
+}
+
 export function sentAttachmentsFrom(rows: ComposerAttachment[]): SentAttachment[] {
   return rows
-    .filter((row) => row.status === 'ready' && row.fileId)
+    .filter((row) => row.status !== 'failed' && row.fileId)
     .map((row) => ({ fileId: row.fileId as string, filename: row.filename }))
 }
 

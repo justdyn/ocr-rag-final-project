@@ -6,7 +6,7 @@ import type { FilePreview } from '../../utils/file-preview-types.ts'
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
 import { prefersReducedMotion } from '../../utils/motion.ts'
 import { canSplitReviewer, watchReviewerLayout } from '../chat-shell/sidebar-reviewer-layout.ts'
-import { motionSeconds, reviewerAnimation } from './reviewer-motion.ts'
+import { motionSeconds, parseTracks, reviewerAnimation, reviewerTracksAnimation } from './reviewer-motion.ts'
 
 export function createReviewerState(
   handle: Pick<Handle, 'signal' | 'update' | 'queueTask'>,
@@ -20,6 +20,7 @@ export function createReviewerState(
   let previewAbort: AbortController | null = null
   let previewTrigger: HTMLElement | null = null
   let previewMotion: AbortController | null = null
+  let trackMotion: AbortController | null = null
   let reviewerMode: 'none'|'split'|'full'|'full-chat'|'sheet-chat' = 'none'
   let requestedView: 'split'|'full' = 'split'
   let reviewerMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
@@ -44,7 +45,7 @@ export function createReviewerState(
       previewTrigger = trigger
     }
     let candidate = previewCandidates(getMessages()).find((item) => item.id === id)
-    if (id && candidate && candidate.kind !== 'pdf') {
+    if (id && candidate && (candidate.kind === 'xlsx' || candidate.kind === 'docx')) {
       previewAbort = new AbortController(); previewLoading = true
       let controller = previewAbort
       fetch(routes.files.preview.href({ fileId: id }), { signal: controller.signal }).then(async (response) => {
@@ -60,7 +61,7 @@ export function createReviewerState(
       reviewerMode = reviewerMode === 'full-chat' || reviewerMode === 'sheet-chat' ? reviewerMobile ? 'sheet-chat' : 'full-chat' : requestedView === 'split' && canSplitReviewer() ? 'split' : 'full'
     } else { previewId = null; reviewerMode = 'none' }
     if (push) writeReviewerUrl(true)
-    host?.removeAttribute('data-reviewer-track-motion')
+    trackMotion?.abort(); trackMotion = null
     const opening = Boolean(candidate && firstOpen && animateOpen && !prefersReducedMotion())
     host?.toggleAttribute('data-preview-opening', opening)
     handle.update()
@@ -117,11 +118,18 @@ export function createReviewerState(
     requestedView = next
     const host = document.querySelector<HTMLElement>('[data-chat-host]')
     const nextMode = next === 'split' && !canSplitReviewer() ? 'full' : next
-    if (animateTrack && nextMode !== reviewerMode && !prefersReducedMotion() && host) {
-      host.setAttribute('data-reviewer-track-motion', '')
-    }
+    // Read the live column widths first (mid-animation too) so a rapid second click retargets smoothly.
+    const from = animateTrack && nextMode !== reviewerMode && !prefersReducedMotion() && host
+      ? parseTracks(getComputedStyle(host).gridTemplateColumns) : null
+    trackMotion?.abort(); trackMotion = null
     reviewerMode = nextMode
     writeReviewerUrl(true); handle.update()
+    if (from && host) handle.queueTask(() => {
+      const to = parseTracks(getComputedStyle(host).gridTemplateColumns)
+      if (!to) return
+      const controller = trackMotion = new AbortController()
+      void reviewerTracksAnimation(host, from, to, motionSeconds('slow'), controller.signal).then(() => { if (trackMotion === controller) trackMotion = null })
+    })
   }
 
   if (typeof window !== 'undefined') {
@@ -146,12 +154,13 @@ export function createReviewerState(
     window.addEventListener('file-reviewer:open', onOpenPreview)
     window.addEventListener('popstate', onPopState)
     watchReviewerLayout(onResize, handle.signal)
-    handle.signal.addEventListener('abort', () => { previewMotion?.abort(); previewAbort?.abort(); window.removeEventListener('file-reviewer:open', onOpenPreview); window.removeEventListener('popstate', onPopState) })
+    handle.signal.addEventListener('abort', () => { previewMotion?.abort(); trackMotion?.abort(); previewAbort?.abort(); window.removeEventListener('file-reviewer:open', onOpenPreview); window.removeEventListener('popstate', onPopState) })
   }
 
   return {
     reset() {
       previewMotion?.abort(); previewMotion = null
+      trackMotion?.abort(); trackMotion = null
       previewAbort?.abort(); previewAbort = null
       previewTrigger = null
       previewId = null; previewData = null; previewError = null; previewLoading = false
