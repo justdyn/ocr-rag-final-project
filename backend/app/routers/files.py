@@ -30,7 +30,7 @@ from app.services.files import (
     mark_pending_for_reprocess,
 )
 from app.services.file_preview import PreviewError, preview_file
-from app.services.ingestion import process_file_by_id
+from app.services.ingestion import clear_progress, get_progress, process_file_by_id
 from app.services.spj_fields import compute_document_total
 from app.services.spj_outputs import filename as output_filename
 from app.services.spj_outputs import get_output_for_user, resolve_path
@@ -50,6 +50,7 @@ def _status_response(file_row) -> FileStatusResponse:
         status=file_row.status,
         extraction_method=file_row.extraction_method,
         error=error,
+        progress=get_progress(file_row.id) if file_row.status in {"pending", "processing"} else None,
     )
 
 
@@ -237,5 +238,7 @@ async def delete_file(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> None:
     deleted = await delete_file_for_user(db, user_id=current_user.id, file_id=file_id)
+    if deleted:
+        clear_progress(file_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="File not found")

@@ -141,15 +141,16 @@ describe('isUnpersistedUpload', () => {
 })
 
 describe('sentAttachmentsFrom', () => {
-  it('captures only ready rows that carry a file id', () => {
+  it('captures active and ready rows that carry a file id', () => {
     let rows: ComposerAttachment[] = [
       { localId: 'a', filename: 'p.png', fileId: 'file-1', status: 'ready', error: null, image: true },
-      { localId: 'b', filename: 'paper.pdf', fileId: 'file-2', status: 'uploading', error: null },
+      { localId: 'b', filename: 'paper.pdf', fileId: 'file-2', status: 'processing', error: null },
       { localId: 'c', filename: 'notes.txt', fileId: null, status: 'ready', error: null },
       { localId: 'd', filename: 'x.txt', fileId: 'file-3', status: 'failed', error: 'boom' },
     ]
     assert.deepEqual(sentAttachmentsFrom(rows), [
       { fileId: 'file-1', filename: 'p.png' },
+      { fileId: 'file-2', filename: 'paper.pdf' },
     ])
   })
 

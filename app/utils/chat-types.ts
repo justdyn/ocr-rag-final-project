@@ -37,6 +37,7 @@ export type SpjOutput = {
 }
 
 export type ChatMessage = {
+  waitingForAttachments?: boolean
   /** Client-local id for stable list keys (stable across streaming updates). */
   localId: string
   role: ChatRole

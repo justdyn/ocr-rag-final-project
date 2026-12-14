@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from bisect import bisect_right
@@ -26,10 +27,37 @@ from app.services.knowledge import invalidate_caches_for_file
 from app.services.spj_fields import extract_fields as extract_spj_fields
 
 
+# --- Progress + concurrency -------------------------------------------------
+# Stage progress lives in-process (single uvicorn worker); the status endpoint
+# reads it so the UI ring can advance during OCR/embedding instead of spinning.
+_PROGRESS: dict[str, float] = {}
+# OCR + embedding are CPU-bound. Cap parallel ingestions so 5 uploads at once
+# do not thrash the CPU; the rest wait as "pending".
+_INGEST_SLOTS = asyncio.Semaphore(get_settings().ingest_concurrency)
+
+
+def get_progress(file_id: str) -> float | None:
+    return _PROGRESS.get(file_id)
+
+
+def clear_progress(file_id: str) -> None:
+    _PROGRESS.pop(file_id, None)
+
+
+def _set_progress(file_id: str, value: float) -> None:
+    if file_id in _PROGRESS:
+        _PROGRESS[file_id] = max(_PROGRESS[file_id], min(1.0, value))
+
+
 async def process_file_by_id(file_id: str) -> None:
     """Background entrypoint — opens its own DB session (request session is closed)."""
-    async with AsyncSessionLocal() as db:
-        await run_ingestion(db, file_id)
+    _PROGRESS[file_id] = 0.0
+    try:
+        async with _INGEST_SLOTS:
+            async with AsyncSessionLocal() as db:
+                await run_ingestion(db, file_id)
+    finally:
+        clear_progress(file_id)
 
 
 async def run_ingestion(db: AsyncSession, file_id: str) -> None:
@@ -57,7 +85,11 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
             raise ExtractionError("missing_blob", f"Blob not found at {file_row.path}")
 
         extension = Path(file_row.filename).suffix.lower()
-        extracted = extract_file(path, extension=extension)
+        _set_progress(file_id, 0.05)
+        # Tesseract/pypdf are blocking: run in a worker thread so the event loop
+        # keeps serving status polls, chat streams and other uploads.
+        extracted = await asyncio.to_thread(extract_file, path, extension=extension)
+        _set_progress(file_id, 0.55)
         confidence = (extracted.meta or {}).get('ocr_page_confidence', {})
         starts = extracted.page_starts or (0,)
         ocr_pages = {
@@ -70,7 +102,9 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
         ) if ocr_pages else {}
 
         # Pure sync compute — no DB read held across embed/Chroma below.
-        fields = extract_spj_fields(
+        _set_progress(file_id, 0.65)
+        fields = await asyncio.to_thread(
+            extract_spj_fields,
             extracted.text,
             extraction_method=extracted.extraction_method,
             file_id=file_id,
@@ -110,7 +144,7 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
         ]
 
         # Clear previous vectors / chunk rows (reprocess-safe)
-        delete_file_collection(file_id)
+        await asyncio.to_thread(delete_file_collection, file_id)
 
         async def _clear_chunks() -> None:
             await db.execute(delete(DocumentChunk).where(DocumentChunk.file_id == file_id))
@@ -134,7 +168,9 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
         invalidate_caches_for_file(file_id, kb_ids)
 
         chroma_ids = [f"{file_id}:{index}" for index in range(len(chunks))]
-        embeddings = embed_texts(chunks)
+        _set_progress(file_id, 0.75)
+        embeddings = await asyncio.to_thread(embed_texts, chunks)
+        _set_progress(file_id, 0.9)
         metadatas: list[dict[str, Any]] = [
             {
                 "file_id": file_id,
@@ -144,7 +180,8 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
             }
             for index, page in enumerate(pages)
         ]
-        collection_name = upsert_chunks(
+        collection_name = await asyncio.to_thread(
+            upsert_chunks,
             file_id=file_id,
             chunk_ids=chroma_ids,
             texts=chunks,

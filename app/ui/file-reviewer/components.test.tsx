@@ -31,6 +31,47 @@ function mockCardLayout(host: HTMLElement, card: HTMLElement) {
 }
 
 describe('reviewer read-only controls', () => {
+  it('shows generic image controls and preserves the download name', t => {
+    const candidate = { id: 'photo', filename: 'private.png', kind: 'image' as const }
+    const view = render(<ReviewerToolbar candidate={candidate} candidates={[candidate]} mode="full"
+      zoom={100} setZoom={() => {}} setMode={() => {}} switchFile={() => {}} close={() => {}} />)
+    t.after(view.cleanup)
+    assert.ok([...view.container.querySelectorAll('button')].some(button => button.textContent === 'Image'))
+    assert.match(view.container.textContent ?? '', /Image 1/)
+    assert.doesNotMatch(view.container.textContent ?? '', /private\.png/)
+    assert.ok(view.$('a[download="private.png"]'))
+    assert.equal(view.$('[aria-label="Close reviewer"]')?.parentElement?.textContent, 'Exit full view')
+  })
+
+  it('opens images at 100% and preserves the spreadsheet zoom when switching back', async t => {
+    const previousMatchMedia = window.matchMedia
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: true }) })
+    t.after(() => Object.defineProperty(window, 'matchMedia', { configurable: true, value: previousMatchMedia }))
+    const sheet = { id: 'sheet', filename: 'report.xlsx', kind: 'xlsx' as const }
+    const image = { id: 'photo', filename: 'photo.png', kind: 'image' as const }
+    const props = {
+      candidates: [sheet, image], mode: 'full' as const, title: 'Preview',
+      data: null, loading: false, error: null, onMode() {}, onSwitch() {}, onClose() {},
+    }
+    const view = render(<FileReviewer {...props} candidate={sheet} />)
+    t.after(view.cleanup)
+    const checked = (zoom: number) => view.$(`[role="menuitemcheckbox"][aria-label="${zoom}%"][aria-checked="true"]`)
+    const choose = async (zoom: number) => {
+      for (const panel of view.container.querySelectorAll('[popover]')) {
+        const matches = panel.matches.bind(panel)
+        Object.defineProperty(panel, 'matches', { configurable: true, value: (selector: string) => selector !== ':popover-open' && matches(selector) })
+      }
+      const item = view.$(`[role="menuitemcheckbox"][aria-label="${zoom}%"]`)!
+      await view.act(() => item.dispatchEvent(new dom.window.Event('click', { bubbles: true })))
+      assert.ok(checked(zoom))
+    }
+    await choose(68)
+    await view.act(() => view.root.render(<FileReviewer {...props} candidate={image} />))
+    assert.ok(checked(100))
+    await choose(200)
+    await view.act(() => view.root.render(<FileReviewer {...props} candidate={sheet} />))
+    assert.ok(checked(68))
+  })
   it('shows formula in the cell bar before the cached value', () => {
     let view = render(<CellBar cell={{ r: 6, c: 6, v: 'Rp 20.000', f: '=SUM(F2:F5)', bold: false, italic: false, align: null, wrap: false, font_size: null, border: {}, fill: null }} />)
     try { assert.equal(view.$('[aria-label="Cell address"]')?.textContent, 'F6'); assert.equal(view.$('[aria-label="Cell value"]')?.children[0]?.textContent, '=SUM(F2:F5)'); assert.equal(view.$('[aria-label="Cell value"]')?.children[1]?.textContent, 'Rp 20.000') } finally { view.cleanup() }

@@ -8,6 +8,9 @@ import { formatUploadError } from './file-errors.ts'
 import type { FileListPage, FileRecord, FileStatusRecord } from './file-types.ts'
 
 export const FILE_STATUS_POLL_MS = 2000
+/** Adaptive poll: start fast (ingestion of small files finishes in <1s), back off. */
+export const FILE_STATUS_POLL_MIN_MS = 500
+export const FILE_STATUS_POLL_BACKOFF = 1.5
 
 export type LibraryUploadResult =
   | { ok: true; file: FileRecord }
