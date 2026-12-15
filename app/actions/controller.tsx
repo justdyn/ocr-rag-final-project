@@ -36,33 +36,39 @@ export default createController(routes, {
         )
       }
 
-      // Empty/new chat: sidebar may still one-KB-list hydrate; no query identity.
-      let shell = await loadChatShellServerContext(token, {
-        hydrateChat: true,
-      })
+      let renderPage = async () => {
+        let shell = await loadChatShellServerContext(token, {
+          hydrateChat: true,
+          requireAccount: !request.headers.has('X-Remix-Frame') &&
+            [null, 'document'].includes(request.headers.get('Sec-Fetch-Dest')),
+        })
 
-      return render(
-        <HomePage
-          authenticated
-          activeNav="chat"
-          activeKnowledgeId={shell.activeKnowledgeId}
-          chatKnowledgeId={shell.chatKnowledgeId}
-          chatKnowledgeName={shell.chatKnowledgeName}
-          activeConversationId={shell.activeConversationId}
-          initialConversationTitle={shell.initialConversationTitle}
-          conversations={shell.conversations}
-          initialMessages={shell.initialMessages}
-          homeGreeting={homeGreeting({
-            displayName: shell.userName,
-            userId: shell.userId,
-            dateKey: new Date().toISOString().slice(0, 10),
-          })}
-          userName={shell.userName}
-          userEmail={shell.userEmail}
-          userRole={shell.userRole}
-          userProfileImageUrl={shell.userProfileImageUrl}
-        />,
-      )
+        return render(
+          <HomePage
+            title="Chat · Tensho"
+            authenticated
+            activeNav="chat"
+            activeKnowledgeId={shell.activeKnowledgeId}
+            chatKnowledgeId={shell.chatKnowledgeId}
+            chatKnowledgeName={shell.chatKnowledgeName}
+            activeConversationId={shell.activeConversationId}
+            initialConversationTitle={shell.initialConversationTitle}
+            conversations={shell.conversations}
+            initialMessages={shell.initialMessages}
+            homeGreeting={homeGreeting({
+              displayName: shell.userName,
+              userId: shell.userId,
+              dateKey: new Date().toISOString().slice(0, 10),
+            })}
+            userName={shell.userName}
+            userEmail={shell.userEmail}
+            userRole={shell.userRole}
+            userProfileImageUrl={shell.userProfileImageUrl}
+          />,
+        )
+      }
+
+      return renderPage()
     },
 
     async logout({ session }) {

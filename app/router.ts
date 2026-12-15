@@ -22,6 +22,7 @@ import settingsPasswordController from './actions/settings/password-controller.t
 import spjController from './actions/spj/controller.tsx'
 import spjOutputController from './actions/spj-output/controller.tsx'
 import { render } from './middleware/render.tsx'
+import { pageDelivery } from './middleware/page-delivery.ts'
 import { sessionCookie, sessionStorage } from './middleware/session.ts'
 import { routes } from './routes.ts'
 
@@ -44,6 +45,7 @@ export const router = createRouter<AppContext>({
     staticFiles('./public', { index: false }),
     uploadFormData(),
     session(sessionCookie, sessionStorage),
+    pageDelivery,
     render(),
   ],
 })
