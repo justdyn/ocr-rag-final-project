@@ -79,10 +79,14 @@ export async function loginUser(input: {
 
 export async function fetchCurrentUser(
   accessToken: string,
+  timeoutMs?: number,
+  signal?: AbortSignal,
 ): Promise<AuthResult<AuthUser>> {
   let response = await backendFetch('/api/auth/me', {
     method: 'GET',
     accessToken,
+    timeoutMs,
+    signal,
   })
 
   if (!response.ok) {

@@ -52,6 +52,8 @@ export async function loadChatShellServerContext(
     preferredKnowledgeId?: string | null
     preferredConversationId?: string | null
     hydrateChat?: boolean
+    signal?: AbortSignal
+    requireAccount?: boolean
   } = {},
 ): Promise<ChatShellServerContext> {
   let chatKnowledgeId: string | null = null
@@ -62,49 +64,54 @@ export async function loadChatShellServerContext(
   let initialMessages: PersistedMessage[] = []
   let conversationMissing = false
 
-  if (opts.hydrateChat && opts.preferredConversationId) {
-    let summary = await getConversation(accessToken, opts.preferredConversationId)
-    if (!summary) {
-      conversationMissing = true
-    } else {
-      activeConversationId = summary.id
-      initialConversationTitle = summary.title
-      let messages = await getConversationMessages(accessToken, summary.id)
-      // Owned meta with a missing messages payload → empty thread (not 404).
-      initialMessages = messages ?? []
-      if (summary.knowledge_id) {
-        let record = await getKnowledge(accessToken, summary.knowledge_id).catch(
-          () => null,
-        )
+  const timeoutMs = 8000
+
+  async function hydratePreferredScope() {
+    if (opts.hydrateChat && opts.preferredConversationId) {
+      let summary = await getConversation(accessToken, opts.preferredConversationId, timeoutMs)
+      if (!summary) {
+        conversationMissing = true
+      } else {
+        activeConversationId = summary.id
+        initialConversationTitle = summary.title
+        let [messages, record] = await Promise.all([
+          getConversationMessages(accessToken, summary.id, timeoutMs),
+          summary.knowledge_id
+            ? getKnowledge(accessToken, summary.knowledge_id, timeoutMs).catch(() => null)
+            : null,
+        ])
+        // Owned meta with a missing messages payload → empty thread (not 404).
+        initialMessages = messages ?? []
         if (record) {
           chatKnowledgeId = record.id
           chatKnowledgeName = record.name
           knowledgeBases = [{ id: record.id, name: record.name }]
         }
       }
-    }
-  } else if (opts.preferredKnowledgeId) {
-    let record = await getKnowledge(accessToken, opts.preferredKnowledgeId).catch(
-      () => null,
-    )
-    if (record) {
-      chatKnowledgeId = record.id
-      chatKnowledgeName = record.name
-      knowledgeBases = [{ id: record.id, name: record.name }]
+    } else if (opts.preferredKnowledgeId) {
+      let record = await getKnowledge(accessToken, opts.preferredKnowledgeId, timeoutMs).catch(
+        () => null,
+      )
+      if (record) {
+        chatKnowledgeId = record.id
+        chatKnowledgeName = record.name
+        knowledgeBases = [{ id: record.id, name: record.name }]
+      }
     }
   }
 
-  let activeKnowledgeId = chatKnowledgeId
-  let activeKnowledgeName = chatKnowledgeName
+  let [last, me, conversations] = await Promise.all([
+    !opts.preferredConversationId && !opts.preferredKnowledgeId
+      ? getLastConversationScope(accessToken, timeoutMs, opts.signal).catch(() => null)
+      : null,
+    fetchCurrentUser(accessToken, timeoutMs, opts.signal),
+    listUserConversations(accessToken, timeoutMs, opts.signal).catch(() => []),
+    hydratePreferredScope(),
+  ])
+  if (opts.requireAccount && !me.ok) throw new Response(null, { status: me.error.status })
 
-  // Preserve last-active knowledge metadata for shell callers.
-  if (!opts.preferredConversationId && !opts.preferredKnowledgeId) {
-    let last = await getLastConversationScope(accessToken).catch(() => null)
-    if (last) {
-      activeKnowledgeId = last.knowledgeId
-      activeKnowledgeName = last.knowledgeName
-    }
-  }
+  let activeKnowledgeId = last?.knowledgeId ?? chatKnowledgeId
+  let activeKnowledgeName = last?.knowledgeName ?? chatKnowledgeName
 
   let userId = ''
   let userName = ''
@@ -112,10 +119,6 @@ export async function loadChatShellServerContext(
   let userRole = ''
   let userProfileImageUrl: string | null = null
 
-  let [me, conversations] = await Promise.all([
-    fetchCurrentUser(accessToken),
-    listUserConversations(accessToken).catch(() => []),
-  ])
   if (me.ok) {
     userId = me.data.id
     userName = me.data.name

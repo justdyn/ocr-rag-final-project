@@ -3,6 +3,8 @@ import { css } from 'remix/component'
 import { ImportMap } from 'remix/component/server'
 
 import { LenisRoot } from './lenis-root.tsx'
+import { loadingReelCss } from './home-splash.ts'
+import { SoftNavigationLoader } from './soft-navigation-loader.tsx'
 import { routes } from '../routes.ts'
 
 export interface DocumentProps {
@@ -25,6 +27,7 @@ export function Document(handle: Handle<DocumentProps>) {
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
           <link rel="stylesheet" href="/tailwind.css" />
           <title>{title}</title>
+          <style>{loadingReelCss}</style>
           <ImportMap value={{}} />
           {head}
         </head>
@@ -36,6 +39,7 @@ export function Document(handle: Handle<DocumentProps>) {
           */}
           {children}
           <LenisRoot />
+          <SoftNavigationLoader />
           <script type="module" src={routes.assets.href({ path: 'app/assets/entry.ts' })}></script>
         </body>
       </html>
