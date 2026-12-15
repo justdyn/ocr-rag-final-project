@@ -40,10 +40,12 @@ export async function listKnowledge(
 export async function getKnowledge(
   accessToken: string,
   knowledgeId: string,
+  timeoutMs?: number,
 ): Promise<KnowledgeRecord | null> {
   let response = await backendFetch(`/api/knowledge/${knowledgeId}`, {
     method: 'GET',
     accessToken,
+    timeoutMs,
   })
   if (response.status === 404) return null
   if (!response.ok) {

@@ -3,6 +3,10 @@
  * Lives in data/ as the persistence/API boundary (styleguide §2.1) — never import from clientEntry modules.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks'
+
+export const pageLoadSignal = new AsyncLocalStorage<AbortSignal>()
+
 const DEFAULT_BACKEND_API_URL = 'http://127.0.0.1:8000'
 
 export function getBackendApiUrl(): string {
@@ -20,6 +24,8 @@ export type BackendFetchOptions = {
   /** Override Accept (default application/json). Use text/event-stream for SSE proxies. */
   accept?: string
   signal?: AbortSignal
+  /** Optional deadline in milliseconds, including response body reads. */
+  timeoutMs?: number
   headers?: HeadersInit
   /** Suppress URL diagnostics for requests whose query can contain personal data. */
   quiet?: boolean
@@ -47,11 +53,18 @@ export async function backendFetch(
   }
 
   if (!options.quiet) console.log('[backendFetch] url:', url, 'method:', options.method ?? (options.body !== undefined ? 'POST' : 'GET'))
+  const pageSignal = pageLoadSignal.getStore()
+  let signal = options.signal && pageSignal ? AbortSignal.any([options.signal, pageSignal]) : options.signal ?? pageSignal
+  const timeoutMs = options.timeoutMs ?? (pageSignal ? 8000 : undefined)
+  if (timeoutMs !== undefined) {
+    let timeout = AbortSignal.timeout(timeoutMs)
+    signal = signal ? AbortSignal.any([signal, timeout]) : timeout
+  }
   let response = await fetch(url, {
     method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
     headers,
     body,
-    signal: options.signal,
+    signal,
   })
   if (!options.quiet) console.log('[backendFetch] response.status:', response.status, 'response.ok:', response.ok)
   return response

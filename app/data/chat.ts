@@ -120,8 +120,10 @@ export async function listKnowledgeConversations(
 /** Newest-first history for the signed-in user. */
 export async function listUserConversations(
   accessToken: string,
+  timeoutMs?: number,
+  signal?: AbortSignal,
 ): Promise<ConversationSummary[]> {
-  let response = await backendFetch('/api/conversations', { accessToken })
+  let response = await backendFetch('/api/conversations', { accessToken, timeoutMs, signal })
   if (!response.ok) return []
   return (await response.json()) as ConversationSummary[]
 }
@@ -130,10 +132,12 @@ export async function listUserConversations(
 export async function getConversation(
   accessToken: string,
   conversationId: string,
+  timeoutMs?: number,
 ): Promise<ConversationSummary | null> {
   let response = await backendFetch(`/api/conversations/${conversationId}`, {
     method: 'GET',
     accessToken,
+    timeoutMs,
   })
   if (response.status === 404) return null
   if (!response.ok) {
@@ -179,10 +183,11 @@ export async function listModels(
 export async function getConversationMessages(
   accessToken: string,
   conversationId: string,
+  timeoutMs?: number,
 ): Promise<PersistedMessage[] | null> {
   let response = await backendFetch(
     `/api/conversations/${conversationId}/messages`,
-    { method: 'GET', accessToken },
+    { method: 'GET', accessToken, timeoutMs },
   )
   if (response.status === 404) return null
   if (!response.ok) {
@@ -194,10 +199,14 @@ export async function getConversationMessages(
 /** Last-active hydrate scope: KB of the user's most recent conversation (null if none). */
 export async function getLastConversationScope(
   accessToken: string,
+  timeoutMs?: number,
+  signal?: AbortSignal,
 ): Promise<{ knowledgeId: string; knowledgeName: string } | null> {
   let response = await backendFetch('/api/conversations/last', {
     method: 'GET',
     accessToken,
+    timeoutMs,
+    signal,
   })
   if (response.status === 404) return null
   if (!response.ok) {

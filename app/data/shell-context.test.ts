@@ -40,6 +40,7 @@ let lastScope: 'kb' | 'none' = 'kb'
 
 let originalFetch = globalThis.fetch
 let requested: string[] = []
+let lastScopeGate: Promise<void> | undefined
 
 before(() => {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -70,6 +71,7 @@ before(() => {
     }
 
     if (url.endsWith('/api/conversations/last') && method === 'GET') {
+      await lastScopeGate
       if (lastScope === 'none') return Response.json(null)
       return Response.json({
         knowledge_id: LEGACY_KB.id,
@@ -124,6 +126,22 @@ after(() => {
 })
 
 describe('loadChatShellServerContext', () => {
+  it('starts account and history reads while last scope is pending', async () => {
+    requested = []
+    let { promise, resolve } = Promise.withResolvers<void>()
+    lastScopeGate = promise
+    let pending = loadChatShellServerContext(TOKEN, { hydrateChat: true })
+    try {
+      assert.ok(requested.some((row) => row.endsWith('/api/conversations/last')))
+      assert.ok(requested.some((row) => row.endsWith('/api/auth/me')))
+      assert.ok(requested.some((row) => row.endsWith('/api/conversations')))
+    } finally {
+      resolve()
+      lastScopeGate = undefined
+      await pending
+    }
+  })
+
   it('hydrates history across knowledge bases when no conversation is open', async () => {
     lastScope = 'kb'
     requested = []

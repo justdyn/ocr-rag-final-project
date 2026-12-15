@@ -22,6 +22,7 @@ const MOCK_USER = {
 }
 
 let originalFetch = globalThis.fetch
+let accountResponse: Promise<Response> | undefined
 
 function setCookieFromResponse(response: Response): string {
   let headers = response.headers as Headers & { getSetCookie?: () => string[] }
@@ -53,6 +54,7 @@ before(() => {
     }
 
     if (url.endsWith('/api/auth/me') && method === 'GET') {
+      if (accountResponse) return accountResponse
       return Response.json({ ...MOCK_USER }, { status: 200 })
     }
 
@@ -72,6 +74,44 @@ after(() => {
 })
 
 describe('authenticated home sidebar SSR chrome', () => {
+  it('redirects anonymous home before streaming', async () => {
+    let response = await router.fetch(new Request('http://localhost' + routes.home.href()))
+    assert.equal(response.status, 303)
+    assert.equal(response.headers.get('location'), '/login?welcome=1')
+  })
+
+  for (let fails of [false, true]) {
+    it(fails ? 'renders recovery after the prelude on failure' : 'streams the prelude while account data is pending', async () => {
+      let login = await router.fetch(new Request('http://localhost' + routes.login.action.href(), {
+        method: 'POST',
+        body: new URLSearchParams({ email: MOCK_USER.email, password: 'password123' }),
+      }))
+      let account = Promise.withResolvers<Response>()
+      accountResponse = account.promise
+      try {
+        let response = await router.fetch(new Request('http://localhost' + routes.home.href(), {
+          headers: { cookie: setCookieFromResponse(login) },
+        }))
+        let reader = response.body!.getReader()
+        let first = new TextDecoder().decode((await reader.read()).value)
+        assert.match(first, /id="tensho-boot"/)
+        assert.doesNotMatch(first, /Chat navigation/)
+        account.resolve(fails ? new Response(null, { status: 503 }) : Response.json(MOCK_USER))
+        let rest = await new Response(new ReadableStream({
+          async pull(controller) {
+            let chunk = await reader.read()
+            if (chunk.done) controller.close()
+            else controller.enqueue(chunk.value)
+          },
+        })).text()
+        assert.match(rest, fails ? /Unable to load chat/ : /Chat navigation/)
+        assert.match(rest, /data-app-ready/)
+      } finally {
+        account.resolve(Response.json(MOCK_USER))
+        accountResponse = undefined
+      }
+    })
+  }
   it('emits Home <a> + toggle <button> and the CTA <div> while collapsed', async () => {
     let login = await router.fetch(
       new Request('http://localhost' + routes.login.action.href(), {
