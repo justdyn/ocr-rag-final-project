@@ -7,6 +7,8 @@ import { renderSpbyDocuments } from './spby-form.tsx'
 import { renderSpjReviewHeader } from './spj-review-header.tsx'
 import { SpjRevisionPanel } from './spj-revision-panel.tsx'
 import { SpjOutputHistory } from './spj-output-history.tsx'
+import { spjConfirmedBanner } from './spj-confirmed-banner.tsx'
+import { Button } from './primitives/button.tsx'
 import { routes } from '../routes.ts'
 import {
   attachSpjEvidence, spjDetailsFromFields, spjPackageFields, type SpjDetails,
@@ -39,12 +41,16 @@ import {
 } from './styles/spj/spj-review-styles.ts'
 export interface SpjLineItem {
   desc: string
-  qty: number
-  unit_price: number
-  line_total: number
+  qty: number | null
+  unit_price: number | null
+  line_total: number | null
   confidence?: number
   included?: boolean
   spby_index?: number
+  source?: 'ocr' | 'manual'
+  edited?: boolean
+  ocr_desc?: string
+  ocr_index?: number
   [key: string]: SerializableValue
 }
 export interface SpjFields {
@@ -321,11 +327,13 @@ export const SpjReviewPanel = clientEntry(
                     disabled={saving || confirming || previewing || uploading}
                     min="0"
                     step="1"
-                    value={line.qty}
+                    value={line.qty ?? ''}
                     className={`${fieldStyle} !min-h-9 text-end tabular-nums`}
                     mix={[
                       on('change', (event) => {
-                        const val = Math.max(0, parseInt(event.currentTarget.value, 10) || 0)
+                        const raw = event.currentTarget.value
+                        const parsed = raw === '' ? null : Number.parseInt(raw, 10)
+                        const val = parsed !== null && Number.isFinite(parsed) ? Math.max(0, parsed) : null
                         const newLines = [...draft.fields.lines]
                         newLines[idx] = { ...newLines[idx], qty: val }
                         draft.fields = { ...draft.fields, lines: newLines }
@@ -338,11 +346,13 @@ export const SpjReviewPanel = clientEntry(
                     disabled={saving || confirming || previewing || uploading}
                     min="0"
                     step="1"
-                    value={line.unit_price}
+                    value={line.unit_price ?? ''}
                     className={`${fieldStyle} !min-h-9 text-end tabular-nums`}
                     mix={[
                       on('change', (event) => {
-                        const val = Math.max(0, parseInt(event.currentTarget.value, 10) || 0)
+                        const raw = event.currentTarget.value
+                        const parsed = raw === '' ? null : Number.parseInt(raw, 10)
+                        const val = parsed !== null && Number.isFinite(parsed) ? Math.max(0, parsed) : null
                         const newLines = [...draft.fields.lines]
                         newLines[idx] = { ...newLines[idx], unit_price: val }
                         draft.fields = { ...draft.fields, lines: newLines }
@@ -351,19 +361,19 @@ export const SpjReviewPanel = clientEntry(
                     ]}
                   />
                   <p mix={spjReviewCellNumberStyle} role="cell" style={{ textAlign: 'right' }}>
-                    {formatCurrency(line.qty * line.unit_price, draft.fields.currency)}
+                    {line.qty === null || line.unit_price === null ? '' : formatCurrency(line.qty * line.unit_price, draft.fields.currency)}
                   </p>
                 </>
               ) : (
                 <>
                   <p mix={spjReviewCellNumberStyle} role="cell" style={{ textAlign: 'right' }}>
-                    {line.qty}
+                    {line.qty ?? ''}
                   </p>
                   <p mix={spjReviewCellNumberStyle} role="cell" style={{ textAlign: 'right' }}>
-                    {formatCurrency(line.unit_price, draft.fields.currency)}
+                    {line.unit_price === null ? '' : formatCurrency(line.unit_price, draft.fields.currency)}
                   </p>
                   <p mix={spjReviewCellNumberStyle} role="cell" style={{ textAlign: 'right' }}>
-                    {formatCurrency(line.line_total, draft.fields.currency)}
+                    {line.line_total === null ? '' : formatCurrency(line.line_total, draft.fields.currency)}
                   </p>
                 </>
               )}
@@ -416,6 +426,11 @@ export const SpjReviewPanel = clientEntry(
             onConfirm: () => { void handleConfirm() },
             onPreview: () => { void previewPackage(`${exportUrl}?${draft.confirmed ? 'format=pdf' : 'preview=true'}`) },
           })}
+          {draft.confirmed ? spjConfirmedBanner(draft.conversation_id
+            ? <Button size="lg" variant="outline" onClick={() => {
+              location.assign(routes.chat.show.href({ conversationId: draft.conversation_id! }))
+            }}>Lihat hasil</Button>
+            : null) : null}
           {draft.conversation_id ? <SpjOutputHistory outputs={handle.props.outputs ?? []} conversationId={draft.conversation_id} /> : null}
           {notice ? <Alert tone="error" title={notice} /> : null}
           {belowThreshold ? <Alert tone="warning" title={SHELL_COPY.spjReviewLowConfidence} /> : null}
@@ -424,6 +439,8 @@ export const SpjReviewPanel = clientEntry(
           {isPackage && !dirty && !previewed && !draft.confirmed && !belowThreshold
             ? <Alert tone="info" title="Periksa pratinjau PDF sebelum mengonfirmasi paket." /> : null}
           {previewUrl ? <iframe title="Pratinjau PDF SPJ" src={previewUrl} mix={spjPdfPreviewStyle} /> : null}
+          {/* Downloads and preview live in the header; everything editable below locks with the draft. */}
+          <fieldset disabled={draft.confirmed} aria-disabled={draft.confirmed ? 'true' : undefined} className="contents [&_:disabled]:pointer-events-none">
           {isPackage ? <div mix={spjReviewWorkspaceStyle}>
             {renderSpby()}
             {spjPackageFields({
@@ -448,6 +465,7 @@ export const SpjReviewPanel = clientEntry(
               blocked={dirty || saving || confirming || previewing || uploading || editingSpby !== null} apply={handleSave} /> : null}
           </div> : null}
           {renderLines()}
+          </fieldset>
         </div>
       )
     }

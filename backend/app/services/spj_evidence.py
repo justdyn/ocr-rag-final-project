@@ -9,16 +9,21 @@ from app.services.spj_package import CELLS
 
 
 def evidence_metadata(row) -> dict:
+    meta = row.meta if isinstance(row.meta, dict) else {}
     text = row.data.get("text") if isinstance(row.data, dict) else None
-    receipt = bool(
+    source_role = meta.get("source_role")
+    if source_role not in ("receipt_ocr", "user_photo"):
+        source_role = "receipt_ocr" if (meta.get("source") == "image" or meta.get("receipt_rows")) else None
+    receipt = source_role == "receipt_ocr" or bool(meta.get("receipt_rows")) or bool(
         isinstance(text, str) and re.search(r"\b(?:nota|kuitansi|kwitansi|invoice|struk)\b", text, re.I)
         and re.search(r"\b(?:total|jumlah|bayar|rp)\b", text, re.I)
     )
-    return {"id": row.id, "name": row.filename, "receipt_hint": receipt}
+    return {"id": row.id, "name": row.filename, "source_role": source_role, "receipt_hint": receipt}
 
 
 def apply_package_edits(fields: dict, body: dict) -> None:
-    known = {row["id"]: row["name"] for row in fields.get("evidence", [])}
+    evidence = {row["id"]: row for row in fields.get("evidence", [])}
+    known = {file_id: row["name"] for file_id, row in evidence.items()}
     selected = body.get("evidence_ids", fields.get("evidence_ids", list(known)))
     if not isinstance(selected, list) or any(not isinstance(i, str) or i not in known for i in selected):
         raise HTTPException(status_code=422, detail="Select evidence from this draft")
@@ -29,6 +34,11 @@ def apply_package_edits(fields: dict, body: dict) -> None:
         for key, value in roles.items()
     ):
         raise HTTPException(status_code=422, detail="Peran bukti tidak valid.")
+    if any(value in ("store_photo", "goods_photo") and (
+        evidence[key].get("source_role") == "receipt_ocr" or evidence[key].get("receipt_hint")
+    )
+           for key, value in roles.items()):
+        raise HTTPException(status_code=422, detail="Foto nota tidak boleh dipakai sebagai foto toko/barang.")
     fields["evidence_roles"] = roles
     if "evidence_notes" in body:
         notes = body["evidence_notes"]
@@ -68,6 +78,11 @@ def apply_package_edits(fields: dict, body: dict) -> None:
         if not isinstance(group, dict):
             raise HTTPException(status_code=422, detail="Invalid photo documentation")
         item = {}
+        if "spby_index" in group:
+            index = group["spby_index"]
+            if type(index) is not int or not 0 <= index <= len(additional):
+                raise HTTPException(status_code=422, detail="Invalid photo documentation store")
+            item["spby_index"] = index
         for key in ("date", "vendor", "notes", "store_photo", "goods_photo"):
             value = _clean_text(group.get(key, ""), "Invalid photo documentation")
             if key.endswith("_photo") and value:
@@ -106,6 +121,9 @@ def retain_suggested_slots(fields: dict, original_fields: dict) -> None:
     fields.pop("suggestions", None)
 
 
+OPTIONAL_TEXT = ("payee", "purpose", "recipient_nip", "activity", "program")
+
+
 def _clean_details(details: Any) -> dict:
     if not isinstance(details, dict):
         raise HTTPException(status_code=422, detail="Invalid SPBY details")
@@ -114,6 +132,8 @@ def _clean_details(details: Any) -> dict:
         if key not in details:
             continue
         cleaned[key] = _clean_text(details[key], f"Invalid {key}")
+        if key in OPTIONAL_TEXT:
+            cleaned[key] = cleaned[key] or None  # a cleared field matches an untouched draft
     return cleaned
 
 

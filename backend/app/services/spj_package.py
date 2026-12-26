@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 from copy import deepcopy
+from datetime import date
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -14,7 +15,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from docx import Document
 from docx.table import Table
 from docx.text.paragraph import Paragraph
-from docx.shared import Inches
+from docx.shared import Inches, Pt
 from lxml import etree
 from PIL import Image, ImageOps
 from pypdf import PdfReader, PdfWriter
@@ -23,6 +24,7 @@ from pypdf.errors import PdfReadError
 from app.core.config import get_settings
 from app.services.spj_convert import PackageError, convert_office as _convert_office  # noqa: F401
 from app.services.spj_fields import compute_document_total
+from app.services.xlsx_preview_format import _ID_MONTHS
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates" / "spj"
 SHEET = "xl/worksheets/sheet1.xml"
@@ -94,8 +96,18 @@ def with_spby_mak_defaults(fields: dict) -> dict:
     return result
 
 
+def long_date(value: str | None) -> str:
+    """ISO dates print like the campus samples ("6 April 2026"); anything else stays as typed."""
+    try:
+        parsed = date.fromisoformat(value or "")
+    except ValueError:
+        return value or ""
+    return f"{parsed.day} {_ID_MONTHS[parsed.month - 1]} {parsed.year}"
+
+
 def _fill_sheet(sheet, fields: dict) -> bytes:
     values = {address: fields.get(key) or "" for key, address in CELLS.items()}
+    values[CELLS["date"]] = long_date(fields.get("date"))
     values[CELLS["mak"]] = _spby_mak(fields)
     summary = spby_summary(fields)
     values.update(signatory_cells())
@@ -128,7 +140,41 @@ def _fill_sheet(sheet, fields: dict) -> bytes:
             etree.SubElement(inline, f"{SPREADSHEET}t").text = value
     if values or formulas:
         raise PackageError("The SPBY template is missing required cells")
+    sheet_data = sheet.find(f"{SPREADSHEET}sheetData")
+    # The template is padded to row 1000 with blank filler rows; with fitToPage they shrink the printed form,
+    # so drop them and put the item table right under the form, as on the campus sample's single page.
+    filler = {cell.get("s") for cell in sheet_data[-1]}
+    while len(sheet_data) > 1 and all(
+        cell.get("s") in filler and not len(cell) for cell in sheet_data[-1]
+    ):
+        sheet_data.remove(sheet_data[-1])
+    row_number = int(sheet_data[-1].get("r")) + 1  # one blank spacer row under the form
+    for cells in item_table(fields):
+        row_number += 1
+        row = etree.SubElement(sheet_data, f"{SPREADSHEET}row", r=str(row_number))
+        for column, value in zip("BDFH", cells):
+            if value is None:
+                continue
+            cell = etree.SubElement(row, f"{SPREADSHEET}c", r=f"{column}{row_number}")
+            if isinstance(value, int):
+                etree.SubElement(cell, f"{SPREADSHEET}v").text = str(value)
+            else:
+                cell.set("t", "inlineStr")
+                inline = etree.SubElement(cell, f"{SPREADSHEET}is")
+                etree.SubElement(inline, f"{SPREADSHEET}t").text = value
+    dimension = sheet.find(f"{SPREADSHEET}dimension")
+    if dimension is not None:
+        first, last = dimension.get("ref").split(":")
+        dimension.set("ref", f"{first}:{last.rstrip('0123456789')}{row_number}")
     return etree.tostring(sheet)
+
+
+def item_table(fields: dict):
+    yield ("Deskripsi barang", "Qty", "Harga satuan", "Jumlah")
+    for line in fields["lines"]:
+        yield (line.get("desc") or "Barang tanpa deskripsi", line.get("qty"),
+               line.get("unit_price"), line.get("line_total") or 0)
+    yield ("Subtotal", None, None, compute_document_total(fields))
 
 
 def fill_workbook(documents: list[dict]) -> bytes:
@@ -196,6 +242,15 @@ def _photo_title(fields: dict) -> tuple[str, str]:
     )
 
 
+def _cell_text(cell, text: str, italic: bool = False) -> None:
+    """Replace a value cell's text in the template typeface (Times New Roman 12pt; Keterangan italic)."""
+    first, *rest = cell.paragraphs
+    for paragraph in rest:
+        paragraph._p.getparent().remove(paragraph._p)
+    run = first.clear().add_run(text)
+    run.font.name, run.font.size, run.font.italic = "Times New Roman", Pt(12), italic or None
+
+
 def fill_document(fields: dict, evidence: dict[str, tuple[str, Path]]) -> bytes:
     document = Document(TEMPLATES / "store-goods.docx")
     body = document.element.body
@@ -226,9 +281,9 @@ def fill_document(fields: dict, evidence: dict[str, tuple[str, Path]]) -> bytes:
         title.paragraph_format.page_break_before = bool(index)  # one block per page, like the sample
         assigned = (group.get("store_photo"), group.get("goods_photo"))
         photo_ids.update(assigned)
-        table.cell(0, 1).text = group.get("date") or fields.get("date") or ""
-        table.cell(1, 1).text = group.get("vendor") or fields.get("vendor") or ""
-        table.cell(4, 1).text = "\n".join(notes[file_id] for file_id in assigned if file_id in notes)
+        _cell_text(table.cell(0, 1), long_date(group.get("date") or fields.get("date")))
+        _cell_text(table.cell(1, 1), group.get("vendor") or fields.get("vendor") or "")
+        _cell_text(table.cell(4, 1), "\n".join(notes[file_id] for file_id in assigned if file_id in notes), italic=True)
         for row, key in ((2, "store_photo"), (3, "goods_photo")):
             paragraph = table.cell(row, 1).paragraphs[0]
             paragraph.clear()

@@ -2,11 +2,11 @@ import { on, type Handle, type MixInput, type RemixNode } from 'remix/component'
 import { Spinner } from './loading.tsx'
 
 const variants = {
-  primary: 'border-0 bg-oai-black-primary text-white hover:bg-oai-black-primary/85 active:bg-oai-black-primary/75',
+  primary: 'border-0 bg-oai-interactive text-oai-text-inverse hover:bg-oai-interactive/85 active:bg-oai-interactive/75',
   secondary: 'bg-oai-bg-tertiary text-oai-text-primary hover:bg-oai-bg-secondary active:bg-oai-bg-secondary',
   outline: 'border border-oai-border text-oai-text-primary hover:bg-oai-bg-tertiary active:bg-oai-bg-secondary',
   ghost: 'border-0 hover:bg-oai-bg-tertiary active:bg-oai-bg-secondary',
-  danger: 'bg-oai-accent-red text-oai-action-on-danger hover:underline active:underline',
+  danger: 'bg-oai-accent-red text-oai-action-on-danger hover:bg-oai-accent-red/90 active:bg-oai-accent-red/80',
 }
 const sizes = {
   sm: ['min-h-oai-16', 'px-oai-6', 'w-oai-16'],

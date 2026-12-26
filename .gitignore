@@ -4,6 +4,7 @@
 # agents
 .cursor
 .claude
+.codex
 .agents
 AGENTS.md
 CLAUDE.md

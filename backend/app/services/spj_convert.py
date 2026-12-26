@@ -138,6 +138,7 @@ def convert_office(name: str, content: bytes) -> BytesIO:
     params = {"filetype": filetype, "outputtype": "pdf", "title": name, "async": False}
     if filetype == "xlsx":
         params["spreadsheetLayout"] = {"ignorePrintArea": False, "fitToWidth": 1}
+        params["region"] = "id-ID"  # template number formats follow the renderer locale: "Rp 124.950,-"
     cache = get_settings().data_dir / "spj-exports" / "convert-cache" / f"{_digest(name, params, content)}.pdf"
     try:
         cached = cache.read_bytes()

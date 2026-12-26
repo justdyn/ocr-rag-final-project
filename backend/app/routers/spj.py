@@ -26,6 +26,7 @@ from app.models.spj_draft import SpjDraft
 from app.core.config import get_settings
 from app.services.spj_revision import RevisionPrompt, propose_revision
 from app.services.spj_slot_suggestions import suggest_draft_slots
+from app.services.spj_lines import edit_package_lines
 from app.services.spj_evidence import apply_package_edits, evidence_metadata, retain_suggested_slots
 from app.services.spj_package import (
     DEFAULT_SPBY_MAK, PackageError, freeze_package, prepare_package, spby_documents, spby_summary,
@@ -60,6 +61,8 @@ def _build_snapshot(member_files: list[File], *, package: bool = False) -> dict[
     for row in member_files:
         if row.status != "ready" or not isinstance(row.data, dict):
             continue
+        if evidence_metadata(row)["source_role"] == "user_photo":
+            continue  # a shop sign in a store photo is not receipt evidence
         text = row.data.get("text")
         if isinstance(text, str):
             member_text.append(text)
@@ -67,13 +70,13 @@ def _build_snapshot(member_files: list[File], *, package: bool = False) -> dict[
         if not isinstance(fields, dict) or "lines" not in fields:
             continue
         for line in fields.get("lines") or []:
-            lines.append({**line, "file_id": row.id} if package else line)
+            lines.append({**line, "file_id": row.id, "source": "ocr"} if package else line)
         vendor = vendor if vendor is not None else fields.get("vendor")
         date = date if date is not None else fields.get("date")
     if not lines:
         header_line = spby_header_line("\n".join(member_text))
         if header_line is not None:
-            lines.append(header_line)
+            lines.append({**header_line, "source": "ocr"} if package else header_line)
     snapshot = {"vendor": vendor, "date": date, "currency": "IDR", "lines": lines}
     if package:
         header = extract_spby_header("\n".join(member_text))
@@ -288,27 +291,36 @@ async def confirm_spj_draft(
     return _to_body(draft)
 
 
-def _recompute_line_totals(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Recompute line_total from qty * unit_price for each line. Coerce numbers safely.
-    Writes back coerced qty/unit_price (clamped >= 0) so stored values match what was used."""
+def _recompute_line_totals(lines: list[dict[str, Any]], *, preserve_blanks: bool = False) -> list[dict[str, Any]]:
+    """Recompute totals in code, retaining blanks in editable package drafts."""
     out: list[dict[str, Any]] = []
     for line in lines:
         if not isinstance(line, dict):
             continue
-        try:
-            qty = int(line.get("qty", 1))
-        except (TypeError, ValueError, OverflowError):
-            qty = 1
-        try:
-            unit_price = int(line.get("unit_price", 0) or 0)
-        except (TypeError, ValueError, OverflowError):
-            unit_price = 0
-        qty = max(0, qty)
-        unit_price = max(0, unit_price)
+        if preserve_blanks:
+            try:
+                qty = int(line["qty"]) if line.get("qty") is not None else None
+            except (TypeError, ValueError, OverflowError):
+                qty = None
+            try:
+                unit_price = int(line["unit_price"]) if line.get("unit_price") is not None else None
+            except (TypeError, ValueError, OverflowError):
+                unit_price = None
+            qty = max(0, qty) if qty is not None else None
+            unit_price = max(0, unit_price) if unit_price is not None else None
+        else:
+            try:
+                qty = max(0, int(line.get("qty", 1)))
+            except (TypeError, ValueError, OverflowError):
+                qty = 1
+            try:
+                unit_price = max(0, int(line.get("unit_price", 0) or 0))
+            except (TypeError, ValueError, OverflowError):
+                unit_price = 0
         new_line = dict(line)
         new_line["qty"] = qty
         new_line["unit_price"] = unit_price
-        new_line["line_total"] = qty * unit_price
+        new_line["line_total"] = qty * unit_price if qty is not None and unit_price is not None else None
         out.append(new_line)
     return out
 
@@ -349,15 +361,8 @@ async def update_spj_draft(
     if "revision" in body and body["revision"] != _revision(original_fields):
         raise HTTPException(status_code=409, detail="Draf sudah berubah. Muat ulang sebelum mengedit.")
     if draft.conversation_id:
-        previous_lines = fields.get("lines", [])
-        if len(lines) != len(previous_lines) or any(not isinstance(line, dict) for line in lines):
-            raise HTTPException(status_code=422, detail="Invalid draft line items")
-        lines = [
-            {**previous, "qty": edited.get("qty", 1), "unit_price": edited.get("unit_price", 0),
-             "included": edited.get("included", True) is True, "spby_index": edited.get("spby_index", 0)}
-            for previous, edited in zip(previous_lines, lines)
-        ]
-    fields["lines"] = _recompute_line_totals(lines)
+        lines = edit_package_lines(fields.get("lines", []), lines)
+    fields["lines"] = _recompute_line_totals(lines, preserve_blanks=bool(draft.conversation_id))
     if draft.conversation_id:
         requested = body.get("evidence_ids")
         if isinstance(requested, list) and all(isinstance(file_id, str) for file_id in requested):
@@ -481,8 +486,10 @@ async def _package_evidence(db: AsyncSession, draft: SpjDraft, fields: dict,
         group.get(slot) for group in fields.get("photo_groups", [])
         for slot in ("store_photo", "goods_photo")
     }
-    if any(row.id in assigned and evidence_metadata(row)["receipt_hint"] for row in rows):
-        raise HTTPException(status_code=422, detail="Foto terdeteksi sebagai nota. Pilih foto toko atau barang lain.")
+    if any(row.id in assigned and (
+        evidence_metadata(row)["source_role"] == "receipt_ocr" or evidence_metadata(row)["receipt_hint"]
+    ) for row in rows):
+        raise HTTPException(status_code=422, detail="Foto nota tidak boleh dipakai sebagai foto toko/barang (terdeteksi sebagai nota/OCR).")
     files = {row.id: (row.filename, Path(row.path)) for row in rows if row.path}
     if any(file_id not in files or not files[file_id][1].is_file() for file_id in ids):
         raise HTTPException(status_code=409, detail="Evidence is missing from this chat. Update the draft selection.")

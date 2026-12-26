@@ -216,6 +216,11 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
             db.add_all(chunk_rows)
             meta = dict(ready_row.meta or {})
             meta.update(extracted.meta or {})
+            if ready_row.meta and ready_row.meta.get("source_role") == "user_photo":
+                meta["source_role"] = "user_photo"
+            elif (meta.get("receipt_rows") or meta.get("source") == "image"
+                  or extracted.extraction_method in ("ocr:tesseract", "mixed")):
+                meta["source_role"] = "receipt_ocr"
             meta["chunk_count"] = len(chunks)
             meta["char_count"] = len(extracted.text)
             meta.pop("error", None)

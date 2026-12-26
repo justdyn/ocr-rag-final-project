@@ -13,6 +13,32 @@ _AMOUNT = (
     r"(?:Rp\s?)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)"
 )
 _TOTAL_LINE = re.compile(r"^(total|jumlah|grand total)\b", re.IGNORECASE)
+# Payment/total/tax footer words. "kartu" is left out on purpose: "Kartu nama" is a common item.
+_FOOTER_WORDS = ("subtotal", "total", "jumlah", "bayar", "tunai", "kembali", "kembalian", "diskon", "potongan",
+                 "pajak", "ppn", "cash", "tax", "debit", "dp", "sisa")
+_OCR_SWAP = str.maketrans("0158i", "olsbl")  # 0/o, 1/l/i, 5/s, 8/b as Tesseract confuses them
+# Size/modifier lines continue the item above; their numbers are never qty or price.
+_CONTINUATION = re.compile(
+    r"^\W*(?:ukuran|size|uk\.|warna|ket\b|catatan)"
+    r"|^\W*\d+(?:[.,]\d+)?\s*(?:mm|cm|m)?\s*[x×]\s*\d+(?:[.,]\d+)?\s*(?:mm|cm|m)\b"
+    r"|^\W*\d+(?:[.,]\d+)?\s*(?:mm|cm|m)\b|^\W*\d+\s*[x×]\s*\d+\s*$",
+    re.IGNORECASE,
+)
+
+
+def _is_footer(line: str) -> bool:
+    """First word is a footer word, allowing OCR digit swaps and, for 5+ letter words, one misread first letter."""
+    words = re.findall(r"[^\W_]+", line.lower())[:2]
+    if not words:
+        return False
+    head = words[1] if words[0] in ("sub", "grand") and len(words) > 1 else words[0]
+    head = head.translate(_OCR_SWAP)
+    for word in (w.translate(_OCR_SWAP) for w in _FOOTER_WORDS):
+        if head == word or (len(word) >= 5 and len(head) == len(word) and head[1:] == word[1:]):
+            return True
+    return False
+
+
 _QTY_X_PRICE = re.compile(r"^(\D*?)\s*(\d+)\s*[xX×]\s*" + _AMOUNT, re.IGNORECASE)
 _ANY_AMOUNT = re.compile(_AMOUNT)
 
@@ -43,6 +69,9 @@ _MONTH_ALIASES = {  # Indonesian full + 3-letter forms; English variants that di
 _DATE_NUMERIC = re.compile(r"\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4}|\d{2})\b")
 _DATE_ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _DATE_WORDS = re.compile(r"\b(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b")
+# Header metadata, never items: labels (Jl. often OCRs as J1./JI.) and dates, including cut ones like "10/12/".
+_META_LABEL = re.compile(r"^\W*(?:nomor|no\b|kode|kasir|alamat|telp|tlp|tanggal|tgl|j[l1i]\.)", re.IGNORECASE)
+_PARTIAL_DATE = re.compile(r"\b\d{1,2}\s*[/-]\s*\d{1,2}\s*[/-]")
 _VENDOR_PREFIX = re.compile(
     r"^(toko|tb|ud|cv|pt|cafe|kafe|apotek|warung|rm|depot|percetakan|fotocopy|foto copy|bakery|"
     r"minimarket|supermarket|swalayan)\b[\s.:]*\S", re.IGNORECASE,
@@ -96,8 +125,15 @@ def extract_fields(
     lines: list[dict[str, Any]] = []
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
-        if not stripped or _TOTAL_LINE.match(stripped):
-            continue  # total-labeled lines are the document total, never a line item
+        if not stripped or _TOTAL_LINE.match(stripped) or _is_footer(stripped):
+            continue  # totals, payment and change lines are never line items
+        if _CONTINUATION.search(stripped):
+            if lines:
+                lines[-1]["desc"] += " " + stripped
+            continue
+        if _META_LABEL.match(stripped) or _PARTIAL_DATE.search(stripped) or _DATE_NUMERIC.search(stripped) \
+                or _DATE_ISO.search(stripped):
+            continue  # a day or year beside a date is never a price
         qty = 1
         qty_x_price = False
         match = _QTY_X_PRICE.match(stripped)
@@ -113,6 +149,8 @@ def extract_fields(
             unit_price = _parse_idr_amount(last.group(1))
             desc = re.sub(r"(?i)\s*Rp\s*$", "", stripped[: last.start()])
         desc = desc.strip(" \t:-–—") or stripped
+        if not re.search(r"[^\W\d_]{2,}", desc):
+            continue  # an item needs a worded description, not "__7" or "(>="
         lines.append(
             {
                 "desc": desc,
@@ -161,7 +199,7 @@ def with_threshold(fields: dict[str, Any], min_confidence: float) -> dict[str, A
 
 def compute_document_total(fields: dict[str, Any]) -> int:
     """Always sum line totals in Python — never ask an LLM to sum."""
-    return sum(l["line_total"] for l in fields["lines"] if l.get("included", True))
+    return sum(line.get("line_total") or 0 for line in fields["lines"] if line.get("included", True))
 
 
 _STUB_TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "templates" / "spj" / "accountability_stub.html"

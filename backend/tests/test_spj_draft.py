@@ -839,7 +839,7 @@ def test_conversation_package_isolated_and_frozen(tmp_path, monkeypatch):
                 await db.commit()
             receipt_image = await c.patch(url, json=changes)
             assert receipt_image.status_code == 422
-            assert "terdeteksi sebagai nota" in receipt_image.json()["detail"]
+            assert "Foto nota tidak boleh" in receipt_image.json()["detail"]
             async with session() as db:
                 row = await db.get(File, "f1")
                 row.data = {key: value for key, value in row.data.items() if key != "text"}

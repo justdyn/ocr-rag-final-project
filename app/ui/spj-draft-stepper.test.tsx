@@ -1,77 +1,28 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { parseHTML } from 'linkedom'
-
-let dom = parseHTML('<!doctype html><html><body></body></html>')
-let globals = globalThis as Record<string, unknown>
-for (let key of ['document', 'window', 'HTMLElement', 'Element', 'Node', 'NodeList', 'Text', 'Comment',
-  'DocumentFragment', 'CharacterData', 'CSSStyleDeclaration', 'MutationObserver', 'customElements',
-  'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame']) {
-  let value = (dom as unknown as Record<string, unknown>)[key]
-  if (value !== undefined) globals[key] = value
-}
-;(dom.window as unknown as { matchMedia: () => { matches: boolean } }).matchMedia = () => ({ matches: true })
-class FakeCSSStyleSheet {
-  cssRules: { cssText: string }[] = []
-  insertRule(rule: string, index = 0) { this.cssRules.splice(index, 0, { cssText: rule }); return index }
-  deleteRule(index: number) { this.cssRules.splice(index, 1) }
-}
-globals.CSSStyleSheet = FakeCSSStyleSheet
-;(dom.document as unknown as { adoptedStyleSheets: unknown[] }).adoptedStyleSheets = []
-
-let { render } = await import('remix/component/test')
-let { routes } = await import('../routes.ts')
-let { SpjDraftStepper } = await import('./spj-draft-stepper.tsx')
-let { spjDetailsFromFields, spjSuggestedSlotsFromFields } = await import('./spj-package-fields.tsx')
+import { button, globals, change, confirmationResponse, dom, makeDraft, press, render, routes, spjDetailsFromFields, spjSuggestedSlotsFromFields, SpjDraftStepper, tick } from './spj-stepper-test-harness.tsx'
 import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 
-function change(element: Element, type: 'change' | 'input' = 'change') {
-  element.dispatchEvent(new dom.window.Event(type, { bubbles: true }))
-}
-
-function makeDraft(overrides: Record<string, unknown> = {}): SpjDraftSerializable {
-  return {
-    id: 'draft-1', knowledge_id: 'kb-1', conversation_id: 'chat-1', document_total_computed: 2000,
-    confirmed: false, revision: 'rev-1', fields: {
-      vendor: 'Toko Uji', date: '2026-11-24', currency: 'IDR', activity: 'Kegiatan', program: 'Sistem Informasi',
-      payee: 'Bendahara', purpose: 'Kertas kegiatan', recipient_nip: '001',
-      lines: [{ desc: 'Kertas A4', qty: 2, unit_price: 1000, line_total: 2000, spby_index: 0, file_id: 'receipt' }],
-      evidence: [
-        { id: 'receipt', name: 'nota.jpg', receipt_hint: true },
-        { id: 'store', name: 'toko.jpg' }, { id: 'goods', name: 'barang.jpg' },
-      ], evidence_ids: ['receipt', 'store', 'goods'],
-      evidence_roles: { receipt: 'receipt', store: 'store_photo', goods: 'goods_photo' },
-      photo_groups: [{ vendor: 'Toko Uji', store_photo: 'store', goods_photo: 'goods' }],
-      evidence_notes: {},
-    }, ...overrides,
-  } as unknown as SpjDraftSerializable
-}
-
-function button(view: ReturnType<typeof render>, label: string): HTMLButtonElement {
-  let found = Array.from(view.container.querySelectorAll('button')).find((item) => item.textContent?.includes(label))
-  assert.ok(found, `button ${label} exists`)
-  return found
-}
-
-async function tick() { await new Promise<void>((resolve) => setImmediate(resolve)) }
-async function confirmationResponse(input: RequestInfo | URL, init?: RequestInit): Promise<Response | null> {
-  let url = String(input)
-  if (url === routes.spj.update.href({ draftId: 'draft-1' })) return Response.json({})
-  if (url.startsWith(routes.spj.exportDraft.href({ draftId: 'draft-1' })))
-    return new Response('%PDF', { headers: { 'X-SPJ-Revision': '1.digest' } })
-  if (url === routes.spj.confirm.href({ draftId: 'draft-1' })) {
-    assert.equal(init?.method, 'POST')
-    assert.equal(new Headers(init?.headers).get('X-SPJ-Revision'), '1.digest')
-    return Response.json({ confirmed: true })
-  }
-  return null
-}
-async function press(view: ReturnType<typeof render>, label: string) {
-  button(view, label).click()
-  await tick()
-}
-
 describe('SpjDraftStepper', () => {
+  it('adds and removes an extra photo group for the same store', async (t) => {
+    let originalFetch = globalThis.fetch
+    globalThis.fetch = async () => Response.json({ revision: 'rev-2' })
+    t.after(() => { globalThis.fetch = originalFetch })
+    let view = render(<SpjDraftStepper draft={makeDraft()} opener={null} onClose={() => {}} onGenerated={() => {}} />)
+    t.after(view.cleanup)
+    await press(view, 'Lanjut')
+    await press(view, 'Lanjut')
+    await press(view, 'Tambah foto & keterangan')
+    assert.equal(view.container.querySelectorAll('textarea').length, 2)
+    assert.equal(view.container.querySelectorAll('button[aria-label^="Unggah foto"]').length, 2)
+    const remove = Array.from(view.container.querySelectorAll<HTMLButtonElement>('button'))
+      .filter((item) => item.textContent?.trim() === 'Hapus').at(-1)!
+    assert.match(remove.className, /text-oai-danger hover:bg-oai-danger\/10 hover:text-oai-danger/)
+    remove.click()
+    await tick()
+    assert.equal(view.container.querySelectorAll('textarea').length, 1)
+  })
+
   it('shows a suggestion in the existing editable field without replacing an extracted value', () => {
     assert.equal(spjDetailsFromFields({
       activity: '', program: 'Hasil OCR', suggestions: { activity: 'Saran kegiatan', program: 'Saran program' },
@@ -114,8 +65,8 @@ describe('SpjDraftStepper', () => {
     t.after(view.cleanup)
     await press(view, 'Lanjut')
     await press(view, 'Lanjut')
-    assert.deepEqual(Array.from(view.container.querySelectorAll('select')).map((select) => select.value),
-      ['receipt', 'store_photo', 'goods_photo', 'store', 'goods'])
+    assert.deepEqual(Array.from(view.container.querySelectorAll('img')).map((image) => image.getAttribute('src')), ['store', 'goods'].map((fileId) => routes.files.content.href({ fileId })))
+    assert.doesNotMatch(view.container.textContent ?? '', /nota\.jpg/)
     assert.equal(view.container.querySelector('textarea')?.value, 'Catatan tersimpan')
   })
 
@@ -141,6 +92,7 @@ describe('SpjDraftStepper', () => {
       }
       setRequestHeader() {}
       send(body: FormData) {
+        assert.equal(body.get('source_role'), 'user_photo')
         let file = body.get('file') as File
         responseId = file.name
         finishUpload = () => {
@@ -155,9 +107,9 @@ describe('SpjDraftStepper', () => {
       if (preflight) return preflight
       if (url === routes.spjOutput.generate.href({ draftId: draft.id })) {
         let payload = JSON.parse(String(init?.body))
-        assert.equal(payload.evidence_roles['toko.png'], 'store_photo')
+        assert.equal(payload.evidence_roles['toko-baru.png'], 'store_photo')
         assert.equal(payload.evidence_roles['barang.jpg'], 'goods_photo')
-        assert.ok(payload.evidence_ids.includes('toko.png') && payload.evidence_ids.includes('barang.jpg'))
+        assert.ok(payload.evidence_ids.includes('toko-baru.png') && payload.evidence_ids.includes('barang.jpg'))
         return Response.json({ detail: 'Permintaan diuji.' }, { status: 502 })
       }
       assert.equal(url, routes.knowledge.addFile.href({ knowledgeId: draft.knowledge_id }))
@@ -173,6 +125,7 @@ describe('SpjDraftStepper', () => {
     await press(view, 'Lanjut')
     await press(view, 'Lanjut')
     assert.ok(view.container.querySelector('textarea')?.disabled)
+    assert.equal(view.container.querySelector<HTMLTextAreaElement>('textarea')?.value, '')
     assert.match(view.container.textContent ?? '', /Unggah foto untuk mengisi keterangan\./)
     choose(0, 'nota.pdf', 'application/pdf')
     await tick()
@@ -184,22 +137,31 @@ describe('SpjDraftStepper', () => {
     assert.ok(button(view, 'Lanjut').disabled)
     finishUpload()
     await tick()
-    assert.equal(view.container.querySelectorAll('select')[4].value, 'toko.png')
+    assert.equal(view.container.querySelector('img')?.getAttribute('src'), routes.files.content.href({ fileId: 'toko.png' }))
+    await press(view, 'Hapus foto toko')
+    assert.ok(view.container.querySelector('dialog[aria-label="Hapus foto?"]'))
+    await press(view, 'Hapus')
+    assert.ok(view.container.querySelector('button[aria-label="Unggah foto toko"]'))
+    choose(0, 'toko-baru.png', 'image/png')
+    await tick()
+    finishUpload()
+    await tick()
+    assert.equal(view.container.querySelector('img')?.getAttribute('src'), routes.files.content.href({ fileId: 'toko-baru.png' }))
     assert.equal(view.container.querySelector('textarea')?.disabled, false)
     assert.doesNotMatch(view.container.textContent ?? '', /Unggah foto untuk mengisi keterangan/)
     fail = true
-    choose(1, 'barang.jpg', 'image/jpeg')
+    choose(0, 'barang.jpg', 'image/jpeg')
     await tick()
     finishUpload()
     await tick()
     assert.ok(view.container.querySelector('[role="alert"]')?.textContent)
-    assert.equal(view.container.querySelectorAll('select')[5].value, '')
+    assert.equal(view.container.querySelectorAll('img').length, 1)
     fail = false
-    choose(1, 'barang.jpg', 'image/jpeg')
+    choose(0, 'barang.jpg', 'image/jpeg')
     await tick()
     finishUpload()
     await tick()
-    assert.equal(view.container.querySelectorAll('select')[6].value, 'barang.jpg')
+    assert.equal(view.container.querySelectorAll('img')[1]?.getAttribute('src'), routes.files.content.href({ fileId: 'barang.jpg' }))
     await press(view, 'Lanjut')
     await press(view, 'Buat draft')
     assert.equal(view.container.querySelector('[role="alert"]')?.textContent, 'Permintaan diuji.')
@@ -244,48 +206,143 @@ describe('SpjDraftStepper', () => {
     })
   }
 
-  it('marks completed, current and upcoming steps; only completed steps are focusable buttons', async () => {
-    let view = render(<SpjDraftStepper draft={makeDraft()} opener={null} onClose={() => {}} onGenerated={() => {}} />)
-    let states = () => Array.from(view.container.querySelectorAll('nav li')).map((li) => li.getAttribute('data-state'))
-    assert.deepEqual(states(), ['current', 'upcoming', 'upcoming', 'upcoming'])
-    assert.equal(view.container.querySelectorAll('nav button').length, 0)
+  it('keeps OCR evidence read-only and exposes only the three per-store photo fields', async () => {
+    let draft = makeDraft()
+    draft.fields.evidence_roles = { receipt: 'store_photo', store: 'store_photo', goods: 'goods_photo' }
+    draft.fields.photo_groups = [{ vendor: 'Toko Uji', store_photo: 'receipt', goods_photo: 'goods' }]
+    let view = render(<SpjDraftStepper draft={draft} opener={null} onClose={() => {}} onGenerated={() => {}} />)
     await press(view, 'Lanjut')
-    assert.deepEqual(states(), ['completed', 'current', 'upcoming', 'upcoming'])
-    assert.equal(view.container.querySelectorAll('nav [aria-current="step"]').length, 1)
-    assert.equal(view.container.querySelectorAll('nav button').length, 1)
-    view.container.querySelector<HTMLButtonElement>('nav button')!.click()
+    assert.equal(view.container.querySelector('[aria-label="Sumber OCR"]'), null)
+    assert.equal(view.container.querySelector('[aria-label="Sumber OCR"] select'), null)
+    await press(view, 'Lanjut')
+    assert.doesNotMatch(view.container.textContent ?? '', /nota\.jpg/)
+    let perStoreFields = Array.from(view.container.querySelectorAll('label')).map((label) => label.textContent?.trim() ?? '')
+      .filter((text) => /^(Foto toko|Foto barang|Keterangan)/.test(text))
+    assert.deepEqual(perStoreFields.map((text) => text.startsWith('Foto toko') ? 'Foto toko' :
+      text.startsWith('Foto barang') ? 'Foto barang' : 'Keterangan').sort(), ['Foto barang', 'Foto toko', 'Keterangan'])
+    assert.equal(view.container.querySelector('select'), null)
+    assert.ok(view.container.querySelector('button[aria-label="Unggah foto toko"]'))
+    view.cleanup()
+  })
+
+  it('keeps null quantity and price editable and totals only known values', async (t) => {
+    let draft = makeDraft()
+    draft.fields.lines = [{ ...draft.fields.lines[0], qty: null, unit_price: null, line_total: null }]
+    let view = render(<SpjDraftStepper draft={draft} opener={null} onClose={() => {}} onGenerated={() => {}} />)
+    t.after(view.cleanup)
+    await press(view, 'Lanjut')
+    let qty = view.container.querySelector<HTMLInputElement>('#spj-line-0-qty')!
+    let price = view.container.querySelector<HTMLInputElement>('#spj-line-0-price')!
+    assert.equal(qty.value, '')
+    assert.equal(price.value, '')
+    price.value = '1000'
+    change(price, 'input')
     await tick()
-    assert.deepEqual(states(), ['current', 'upcoming', 'upcoming', 'upcoming'])
-    view.cleanup()
+    assert.match(view.container.textContent ?? '', /Total Rp\s?0/)
+    qty.value = '2'
+    change(qty, 'input')
+    await tick()
+    assert.match(view.container.textContent ?? '', /Total Rp\s?2\.000/)
   })
 
-  it('validates each step and keeps extracted line count locked', async () => {
-    let view = render(<SpjDraftStepper draft={makeDraft({ fields: { ...makeDraft().fields, activity: '' } })}
-      opener={null} onClose={() => {}} onGenerated={() => {}} />)
-    await press(view, 'Lanjut')
-    assert.match(view.container.querySelector('[role="alert"]')?.textContent ?? '', /nama kegiatan/)
-    assert.equal(view.container.querySelectorAll('[aria-current="step"]').length, 1)
-    view.cleanup()
-
-    view = render(<SpjDraftStepper draft={makeDraft()} opener={null} onClose={() => {}} onGenerated={() => {}} />)
-    await press(view, 'Lanjut')
-    assert.equal(view.container.querySelectorAll('input[type="number"]').length, 2)
-    assert.equal(Array.from(view.container.querySelectorAll('button')).some((item) => /Tambah|Hapus baris/.test(item.textContent ?? '')), false)
-    await press(view, 'Lanjut')
-    await press(view, 'Lanjut')
-    assert.ok(view.container.textContent?.includes('Tinjau'))
-    view.cleanup()
+  it('offers Simpan on the first step so a blank draft can be saved without validating', async (t) => {
+    const view = render(<SpjDraftStepper draft={makeDraft()} opener={null} onClose={() => {}} onGenerated={() => {}} />)
+    t.after(view.cleanup)
+    assert.ok(button(view, 'Simpan'))
+    assert.match(view.container.textContent ?? '', /Langkah 1 dari/)
   })
 
-  it('does not offer photo slots to receipt evidence', async () => {
-    let view = render(<SpjDraftStepper draft={makeDraft()} opener={null} onClose={() => {}} onGenerated={() => {}} />)
+  it('keeps a cleared store name blank instead of refilling it from the opened draft', async (t) => {
+    const draft = makeDraft()
+    draft.fields.vendor = 'Toko Awal'
+    draft.fields.photo_groups = [{ vendor: 'Toko Awal' }]
+    const view = render(<SpjDraftStepper draft={draft} opener={null} onClose={() => {}} onGenerated={() => {}} />)
+    t.after(view.cleanup)
+    const bodies: Record<string, unknown>[] = []
+    t.mock.method(globalThis, 'fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)))
+      return Response.json({ revision: 'rev-2' })
+    })
+    await press(view, 'Lanjut')
+    const name = view.container.querySelector<HTMLInputElement>('#spj-shop-0-name')!
+    name.value = ''
+    change(name, 'input')
+    await tick()
+    await press(view, 'Simpan')
+    assert.equal((bodies[0].photo_groups as { vendor: string }[])[0].vendor, '')
     await press(view, 'Lanjut')
     await press(view, 'Lanjut')
-    let receiptSelect = Array.from(view.container.querySelectorAll('select')).find((select) =>
-      select.closest('label')?.textContent?.includes('nota.jpg'))
-    assert.ok(receiptSelect?.disabled)
-    assert.deepEqual(Array.from(receiptSelect.options).map((option) => option.value), ['receipt'])
-    view.cleanup()
+    assert.doesNotMatch(view.container.textContent ?? '', /Toko Awal/)
+  })
+
+  it('saves corrected OCR descriptions, adds manual items, and deletes only the manual row', async (t) => {
+    const view = render(<SpjDraftStepper draft={makeDraft()} opener={null} onClose={() => {}} onGenerated={() => {}} />)
+    t.after(view.cleanup)
+    const saved: SpjDraftSerializable['fields']['lines'][] = []
+    t.mock.method(globalThis, 'fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+      saved.push(JSON.parse(String(init?.body)).lines)
+      return Response.json({ revision: 'rev-2' })
+    })
+    const type = async (id: string, value: string) => {
+      const input = view.container.querySelector<HTMLInputElement>('#' + id)!
+      input.value = value
+      change(input, 'input')
+      await tick()
+    }
+    await press(view, 'Lanjut')
+    await type('spj-line-0-description', 'Kertas A4 putih')
+    assert.match(view.container.textContent ?? '', /Diedit/)
+    await press(view, '+ Tambah barang')
+    assert.match(view.container.textContent ?? '', /Belum diisi/)
+    await type('spj-line-1-description', 'Ongkos kirim')
+    await type('spj-line-1-qty', '2')
+    await type('spj-line-1-price', '3000')
+    assert.match(view.container.textContent ?? '', /Subtotal\s*Rp\s?8\.000/)
+    assert.match(view.container.textContent ?? '', /Total Rp\s?8\.000/)
+    await press(view, 'Simpan')
+    assert.equal(saved[0][0].desc, 'Kertas A4 putih')
+    assert.equal(saved[0][0].edited, true)
+    assert.equal(saved[0][1].source, 'manual')
+    assert.match(button(view, 'Hapus barang').className, /text-oai-danger/)
+    assert.doesNotMatch(button(view, 'Kecualikan barang').className, /danger/)
+    await press(view, 'Hapus barang')
+    assert.ok(view.container.querySelector('dialog[aria-label="Hapus barang?"]'))
+    assert.match(view.container.querySelector('dialog[aria-label="Hapus barang?"] footer button:last-child, dialog[aria-label="Hapus barang?"] button:last-of-type')!.className, /bg-oai-accent-red/)
+    await press(view, 'Hapus')
+    assert.deepEqual(saved[1].map((line) => line.desc), ['Kertas A4 putih'])
+  })
+
+  it('removes and restores receipt rows with their amounts and saves the original row count', async (t) => {
+    const view = render(<SpjDraftStepper draft={makeDraft()} opener={null} onClose={() => {}} onGenerated={() => {}} />)
+    t.after(view.cleanup)
+    const requests = t.mock.method(globalThis, 'fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body))
+      assert.equal(body.lines.length, 1)
+      assert.equal(body.lines[0].included, requests.mock.callCount() > 0)
+      return Response.json({ revision: 'rev-2' })
+    })
+    await press(view, 'Lanjut')
+    assert.match(view.container.querySelector('[data-spj-item-values]')?.className ?? '', /grid-cols-3/)
+    assert.match(view.container.textContent ?? '', /Subtotal\s*Rp\s?2\.000/)
+    await press(view, 'Kecualikan barang')
+    assert.equal(view.container.querySelector('[data-spj-item]'), null)
+    assert.match(view.container.textContent ?? '', /Total Rp\s?0/)
+    assert.equal(requests.mock.callCount(), 1)
+    assert.match(view.container.textContent ?? '', /Tersimpan/)
+    await press(view, 'Urungkan')
+    assert.match(view.container.textContent ?? '', /Total Rp\s?2\.000/)
+    assert.doesNotMatch(view.container.textContent ?? '', /Diedit/)
+    const storeCard = view.container.querySelector('[aria-labelledby="spj-store-0"]')!
+    const itemCard = view.container.querySelector('[data-spj-item]')!
+    const action = view.container.querySelector<HTMLButtonElement>('[aria-label="Kecualikan barang"]')!
+    const amount = view.container.querySelector<HTMLOutputElement>('[data-spj-item-values] output')!
+    assert.match(storeCard.className, /p-oai-8 sm:p-oai-12/)
+    assert.match(itemCard.className, /p-oai-8[\s\S]*sm:p-oai-12/)
+    assert.match(itemCard.querySelector('div')!.className, /items-end/)
+    // exclusion is reversible (Urungkan/Pulihkan), so it stays neutral; danger is for irreversible removal
+    assert.doesNotMatch(action.className, /danger/)
+    assert.match(action.className, /text-oai-text-secondary/)
+    assert.match(amount.className, /text-right[\s\S]*tabular-nums/)
   })
 
   it('appends generated message with three output cards', async () => {

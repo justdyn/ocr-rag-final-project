@@ -1,9 +1,10 @@
 /** SPJ photo slots/roles and the pure parts of attaching a photo. No UI, no network. */
 import { MAX_UPLOAD_BYTES } from './file-errors.ts'
 
-export type SpjEvidence = { id: string; name: string; receipt_hint?: boolean }
+export type SpjEvidence = { id: string; name: string; source_role?: 'receipt_ocr' | 'user_photo' | null; receipt_hint?: boolean }
 export type SpjEvidenceRole = 'receipt' | 'store_photo' | 'goods_photo'
 export type SpjPhotoGroup = {
+  spby_index?: number
   date?: string
   program?: string
   vendor?: string
@@ -12,6 +13,18 @@ export type SpjPhotoGroup = {
 }
 export const photoSlots = [['store_photo', 'Foto Toko'], ['goods_photo', 'Foto Barang']] as const
 export type SpjPhotoSlot = typeof photoSlots[number][0]
+
+export function photoGroupsForStores(groups: SpjPhotoGroup[], storeCount: number): SpjPhotoGroup[] {
+  const normalized = groups.map((group, index) => ({ ...group, spby_index: group.spby_index ?? index }))
+  const assigned = new Set<number>()
+  const firstPerStore = Array.from({ length: storeCount }, (_, store) => {
+    const index = normalized.findIndex((group, position) => !assigned.has(position) && group.spby_index === store)
+    if (index < 0) return { spby_index: store }
+    assigned.add(index)
+    return normalized[index]
+  })
+  return [...firstPerStore, ...normalized.filter((_, index) => !assigned.has(index))]
+}
 
 /** Clear any slot whose file no longer has that role (a receipt can never sit in a photo slot). */
 export function matchPhotoRoles(groups: SpjPhotoGroup[], roles: Record<string, string>) {
@@ -37,7 +50,8 @@ export type PhotoState = {
 }
 
 export function canAssignPhotoRole(evidence: SpjEvidence, role: SpjEvidenceRole): boolean {
-  return !evidence.receipt_hint || role === 'receipt'
+  return role === 'receipt' ? evidence.source_role === 'receipt_ocr' || evidence.receipt_hint === true
+    : evidence.source_role !== 'receipt_ocr' && evidence.receipt_hint !== true
 }
 
 /** State after a photo was uploaded into `slot` of group `index`. */

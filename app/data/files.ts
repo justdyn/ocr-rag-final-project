@@ -87,9 +87,11 @@ export async function listFiles(
 export async function uploadFile(
   accessToken: string,
   file: File,
+  sourceRole?: 'user_photo',
 ): Promise<FileRecord> {
   let body = new FormData()
   body.append('file', file, file.name)
+  if (sourceRole) body.append('source_role', sourceRole)
 
   let response = await backendFetch('/api/files', {
     method: 'POST',

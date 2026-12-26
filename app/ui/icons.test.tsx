@@ -50,7 +50,7 @@ describe('SDK icon rendering', () => {
     let inventory = {
       ArrowDown: true, ArrowRight: true, ArrowUp: true, BookOpen: true, Chat: true,
       Eye: true, EyeOff: true,
-      Minus: true, DotsVertical: true, PictureInPicture: true, ExitFullView: true,
+      Minus: true, Calendar: true, Trash: true, DotsVertical: true, PictureInPicture: true, ExitFullView: true,
       Spreadsheet: true, ImageFile: true, DownloadTray: true,
       ChevronDown: true, ChevronLeft: true, ChevronRight: true, CircleQuestion: true,
       ComposeEditSquare: true, DotsHorizontal: true, FileDocument: true, Key: true,

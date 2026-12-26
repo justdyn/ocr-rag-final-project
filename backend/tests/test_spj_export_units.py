@@ -217,3 +217,19 @@ def test_office_conversion_rejects_non_loopback_before_sending(monkeypatch, endp
     monkeypatch.setattr(spj_convert.httpx, "post", unexpected_post)
     with pytest.raises(spj_convert.PackageError, match="loopback"):
         spj_convert.convert_office("report.docx", b"synthetic document")
+
+
+def test_spreadsheet_conversion_uses_indonesian_number_separators(tmp_path, monkeypatch):
+    # The campus "Rp #,##0.-" format follows the renderer locale; Indonesian Excel prints "Rp 124.950,-".
+    monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
+    monkeypatch.setenv("SPJ_ONLYOFFICE_URL", "http://127.0.0.1:8085")
+    monkeypatch.delenv("SPJ_ONLYOFFICE_JWT_SECRET", raising=False)
+    sent = []
+
+    def post(url, **kwargs):
+        sent.append(__import__("json").loads(kwargs["data"]["params"]))
+        return httpx.Response(200, content=_fake_pdf(), request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", post)
+    spj_convert.convert_office("SPBY.xlsx", b"synthetic workbook")
+    assert sent[-1]["region"] == "id-ID"
