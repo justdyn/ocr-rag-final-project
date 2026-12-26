@@ -33,6 +33,8 @@ const sidebarGlyph = (
 
 const glyphs = {
   Minus: <path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />,
+  Calendar: <path d="M5 5h14v15H5zM8 3v4m8-4v4M5 10h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />,
+  Trash: <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />,
   DotsVertical: <path d="M12 5v.01M12 12v.01M12 19v.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />,
   PictureInPicture: <><path d="M5 4.85h14a1.15 1.15 0 0 1 1.15 1.15v12A1.15 1.15 0 0 1 19 19.15H5A1.15 1.15 0 0 1 3.85 18V6A1.15 1.15 0 0 1 5 4.85Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13 12h5.5v5H13z" fill="none" stroke="currentColor" stroke-width="1.7"/></>,
   ExitFullView: <path d="M9 4v5H4M15 20v-5h5M4 4l6 6m10 10-6-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />,

@@ -95,9 +95,13 @@ export default createController(routes.files, {
           { status: file.size > MAX_UPLOAD_BYTES ? 413 : 400 },
         )
       }
+      let sourceRole = formData.get('source_role')
+      if (sourceRole != null && (sourceRole !== 'user_photo' || !/\.(png|jpe?g)$/i.test(file.name))) {
+        return Response.json({ error: 'Peran sumber file tidak valid.' }, { status: 422 })
+      }
 
       try {
-        let record: FileRecord = await uploadFile(auth, file)
+        let record: FileRecord = await uploadFile(auth, file, sourceRole === 'user_photo' ? sourceRole : undefined)
         return Response.json({ file: record }, { status: 201 })
       } catch (error) {
         if (error instanceof FilesApiError && error.status < 500) {

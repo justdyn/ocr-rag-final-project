@@ -1,7 +1,7 @@
 /** Pure SPJ review form logic shared by the Review page and (later) the chat dialog. No UI. */
 import { spbyFields } from './spby-fields.ts'
 
-type Line = { qty?: number; unit_price?: number; included?: boolean; spby_index?: number; file_id?: unknown }
+type Line = { qty?: number | null; unit_price?: number | null; included?: boolean; spby_index?: number; file_id?: unknown }
 type Document = Record<string, string | undefined>
 
 /** A line counts when not excluded and, in package mode, its evidence file is still selected. */

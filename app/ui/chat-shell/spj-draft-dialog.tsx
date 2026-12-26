@@ -8,5 +8,5 @@ export function renderSpjDraftDialog({ draft, opener, onClose, onGenerated }: {
   onClose: () => void
   onGenerated: (message: ChatMessage) => void
 }) {
-  return <SpjDraftStepper key={draft?.id} draft={draft} opener={opener} onClose={onClose} onGenerated={onGenerated} />
+  return <SpjDraftStepper draft={draft} opener={opener} onClose={onClose} onGenerated={onGenerated} />
 }

@@ -118,6 +118,9 @@ async def propose_revision(db: AsyncSession, draft: SpjDraft, instruction: str) 
     except (LLMProviderError, httpx.HTTPError, ValidationError, ValueError, TypeError, AttributeError) as exc:
         raise HTTPException(status_code=502, detail="Usulan LLM tidak valid atau layanan tidak tersedia. Coba lagi.") from exc
 
+    for patch_line, stored in zip(lines, fields["lines"]):
+        if stored.get("source") == "manual":
+            patch_line.update(source="manual", desc=stored["desc"])
     return {
         "message": suggestion.message,
         "changes": changes,

@@ -125,14 +125,14 @@ type PackageProps = {
   onGroup: (index: number, change: Partial<SpjPhotoGroup>) => void
 }
 
-export async function attachSpjEvidence(file: File, knowledgeId: string) {
+export async function attachSpjEvidence(file: File, knowledgeId: string, onProgress?: (fraction: number) => void) {
   const invalid = validateClientUpload(file)
   if (invalid) throw new Error(invalid)
-  const upload = await postLibraryUpload(file).done
+  const upload = await postLibraryUpload(file, onProgress, 'user_photo').done
   if (!upload.ok) throw new Error(upload.error)
   const attachment = await postAddKnowledgeFileJson(knowledgeId, upload.file.id)
   if (!attachment.ok) throw new Error(attachment.error)
-  return { id: upload.file.id, name: upload.file.filename }
+  return { id: upload.file.id, name: upload.file.filename, source_role: 'user_photo' as const }
 }
 
 export function spjPackageFields(props: PackageProps) {

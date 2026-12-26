@@ -184,3 +184,64 @@ def test_spby_header_matches_two_gold_forms():
     assert h2["payee"] == "Dwitami Sekarini S.Pd"
     assert h2["mak"] == "7730.DBA.002.051.E.521211"
     assert h2["nomor"] is None
+
+
+HEADER_NOISE_RECEIPT = """TOKO SINAR UJI
+J1. Melati No. 4 Samarinda
+No. Nota: 0042
+Kasir: Rina
+Telp 0541 77123
+Tanggal: 03/11/2026
+Tanggal: 10/12/
+Tgl 10-12-
+PULPEN HITAM 2 x 3.000 6.000
+BUKU TULIS 3 x 5.000 15.000
+__7 3
+TOTAL 21.000
+"""
+
+
+def test_header_address_and_date_lines_never_become_items():
+    fields = _extract(HEADER_NOISE_RECEIPT)
+    assert [(l["desc"], l["qty"], l["unit_price"]) for l in fields["lines"]] == [
+        ("PULPEN HITAM", 2, 3000), ("BUKU TULIS", 3, 5000)]
+    assert compute_document_total(fields) == 21000
+    assert fields["date"] == "3 November 2026"  # the full date is still metadata
+
+
+def test_year_after_a_partial_date_is_never_a_price():
+    for line in ("Tanggal: 10/12/2026", "Tanggal: 10/12/", "10-12- 2026", "Order GS1 25-09-2026", "Tanggal :"):
+        assert _extract(line)["lines"] == [], line
+
+
+def test_item_rows_with_plain_prices_survive_the_header_guards():
+    fields = _extract("Nota kopi 15.000\nNoodle goreng 12.000\nKertas A4 1.000.000\nJalan tol 9.500")
+    assert [(l["desc"], l["unit_price"]) for l in fields["lines"]] == [
+        ("Nota kopi", 15000), ("Noodle goreng", 12000), ("Kertas A4", 1000000), ("Jalan tol", 9500)]
+
+
+def test_payment_total_tax_and_change_lines_never_become_items():
+    keywords = ["Total", "Subtotal", "Sub Total", "Grand Total", "Jumlah", "Bayar", "Tunai", "Cash", "Kembali",
+                "Kembalian", "Diskon", "Potongan", "PPN", "Pajak", "Tax", "Debit", "DP", "Sisa"]
+    misread = ["Yotal", "T0tal", "8ayar", "| Bayar", "Yotal: =", "Kembal1", "Dlskon", "5isa"]
+    for word in keywords + misread:
+        assert _extract(f"{word} 67.000")["lines"] == [], word
+
+
+def test_items_that_merely_contain_footer_words_survive():
+    fields = _extract("Kopi tubruk 8.000\nBuku total quality 45.000\nTas belanja 5.000\nKartu nama 50.000")
+    assert [l["desc"] for l in fields["lines"]] == ["Kopi tubruk", "Buku total quality", "Tas belanja", "Kartu nama"]
+
+
+def test_size_and_dimension_lines_merge_into_the_previous_item():
+    fields = _extract("SPANDUK FLEXI 1 x 135.000\nUkuran P: 1,8 m\nSTIKER 2 x 5.000\n60 x 90 cm\nwarna merah")
+    assert [(l["desc"], l["qty"], l["unit_price"]) for l in fields["lines"]] == [
+        ("SPANDUK FLEXI Ukuran P: 1,8 m", 1, 135000), ("STIKER 60 x 90 cm warna merah", 2, 5000)]
+
+
+def test_full_receipt_with_payment_footer_totals_only_its_items():
+    text = ("TOKO UJI\nSPANDUK 1 x 120.000\nUkuran 1,8 x 1 m\nTINTA 2 x 15.000\n"
+            "Subtotal 150.000\nDiskon 0\nYotal 150.000\nTotal 150.000\nBayar 200.000\nKembali 50.000")
+    fields = _extract(text)
+    assert [(l["desc"], l["line_total"]) for l in fields["lines"]] == [("SPANDUK Ukuran 1,8 x 1 m", 120000), ("TINTA", 30000)]
+    assert compute_document_total(fields) == 150000

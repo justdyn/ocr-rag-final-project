@@ -26,9 +26,11 @@ export type UploadProgressHandler = (fraction: number) => void
 export function postLibraryUpload(
   file: File,
   onProgress?: UploadProgressHandler,
+  sourceRole?: 'user_photo',
 ): LibraryUploadHandle {
   let body = new FormData()
   body.append('file', file, file.name)
+  if (sourceRole) body.append('source_role', sourceRole)
   let url = routes.files.upload.href()
   return uploadWithProgress(url, body, onProgress)
 }

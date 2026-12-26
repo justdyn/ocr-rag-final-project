@@ -126,6 +126,7 @@ async def create_file_from_upload(
     *,
     user_id: str,
     upload: UploadFile,
+    source_role: str | None = None,
 ) -> File:
     settings = get_settings()
     filename = upload.filename or "upload.bin"
@@ -161,6 +162,7 @@ async def create_file_from_upload(
             "content_type": content_type,
             "extension": extension,
             "original_filename": filename,
+            **({"source_role": source_role} if source_role else {}),
         },
         data=None,
         created_at=now,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { MAX_UPLOAD_BYTES } from './file-errors.ts'
-import { canAssignPhotoRole, matchPhotoRoles, photoFileError, withUploadedPhoto } from './spj-photo-roles.ts'
+import { canAssignPhotoRole, matchPhotoRoles, photoFileError, photoGroupsForStores, withUploadedPhoto } from './spj-photo-roles.ts'
 
 describe('matchPhotoRoles', () => {
   it('keeps a slot only when its file still has that role', () => {
@@ -25,6 +25,20 @@ describe('canAssignPhotoRole', () => {
     assert.equal(canAssignPhotoRole(receipt, 'receipt'), true)
     assert.equal(canAssignPhotoRole(receipt, 'store_photo'), false)
     assert.equal(canAssignPhotoRole(receipt, 'goods_photo'), false)
+  })
+})
+
+describe('photoGroupsForStores', () => {
+  it('keeps extra groups with their store and assigns legacy groups by store order', () => {
+    const groups = photoGroupsForStores([
+      { vendor: 'Toko A', spby_index: 0 }, { vendor: 'Toko A cabang', spby_index: 0 },
+      { vendor: 'Toko B', spby_index: 1 },
+    ], 2)
+    assert.deepEqual(groups.map(({ vendor, spby_index }) => [vendor, spby_index]), [
+      ['Toko A', 0], ['Toko B', 1], ['Toko A cabang', 0],
+    ])
+    assert.deepEqual(photoGroupsForStores([{ vendor: 'Toko A' }, { vendor: 'Toko B' }], 2)
+      .map(({ vendor, spby_index }) => [vendor, spby_index]), [['Toko A', 0], ['Toko B', 1]])
   })
 })
 

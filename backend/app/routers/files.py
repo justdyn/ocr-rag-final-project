@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse as BlobFileResponse
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -60,11 +60,14 @@ async def upload_file(
     background_tasks: BackgroundTasks,
     db: Annotated[AsyncSession, Depends(get_db)],
     file: Annotated[UploadFile, File(description="Document to ingest")],
+    source_role: Annotated[str | None, Form()] = None,
 ) -> FileResponse | JSONResponse:
     """Store blob + pending row, then enqueue background ingestion."""
     try:
+        if source_role is not None and (source_role != "user_photo" or Path(file.filename or "").suffix.lower() not in {".png", ".jpg", ".jpeg"}):
+            raise HTTPException(status_code=422, detail="Peran sumber file tidak valid.")
         file_row = await create_file_from_upload(
-            db, user_id=current_user.id, upload=file
+            db, user_id=current_user.id, upload=file, source_role=source_role
         )
     except FileServiceError as exc:
         if exc.code == "file_content_mismatch":

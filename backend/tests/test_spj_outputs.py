@@ -59,12 +59,15 @@ async def _prepare(tmp_path, monkeypatch, fail=False):
             Image.new("RGB", (30, 20), (index * 80, 120, 160)).save(path)
             row = await db.get(File, f"f{index}")
             row.filename, row.path, row.status = path.name, str(path), "ready"
+            row.meta = {"source_role": "user_photo"}
             row.data = _file(f"f{index}", "u1", {"fields": {
                 "vendor": "Toko uji", "date": "2026-11-24",
                 "lines": [{"desc": "Kertas", "qty": 1, "unit_price": 12500, "line_total": 12500, "confidence": 1.0}],
             }}).data
         receipt = await db.get(File, "f_bare")
         receipt.path = str(tmp_path / "receipt.pdf")
+        receipt.data = {"text": "no fields", "fields": {"vendor": "Toko uji", "date": "2026-11-24", "lines": [
+            {"desc": "Kertas", "qty": 1, "unit_price": 12500, "line_total": 12500, "confidence": 1.0}] * 2}}
         pdf = PdfWriter()
         pdf.add_blank_page(width=400, height=600)
         pdf.write(receipt.path)
@@ -103,6 +106,48 @@ async def _confirm(c, draft_id: str) -> None:
     assert preview.status_code == 200, preview.text
     confirmed = await c.post(f"{url}/confirm", headers={"X-SPJ-Revision": preview.headers["x-spj-revision"]})
     assert confirmed.status_code == 200, confirmed.text
+
+
+def test_corrected_and_manual_items_reach_generated_workbook(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    from lxml import etree
+
+    async def run():
+        client, _, _ = await _prepare(tmp_path, monkeypatch)
+        async with client as c:
+            draft = (await c.post("/api/conversations/chat-a/spj/draft")).json()
+            url = f"/api/spj/drafts/{draft['id']}"
+            payload = _payload()
+            payload["lines"][0].update(desc="Kertas A4", unit_price=13000, ocr_index=0, ocr_desc="Nilai palsu")
+            payload["lines"][1].update(ocr_index=1, qty=None)
+            payload["lines"].append({"source": "manual", "desc": "Ongkos kirim", "qty": 2, "unit_price": 3000})
+            saved = await c.patch(url, json=payload)
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["document_total_computed"] == 32000
+            reopened = (await c.post("/api/conversations/chat-a/spj/draft")).json()
+            edited, blank, manual = reopened["fields"]["lines"]
+            assert (edited["desc"], edited["qty"], edited["unit_price"], edited["edited"]) == ("Kertas A4", 2, 13000, True)
+            assert edited.get("spby_index", 0) == draft["fields"]["lines"][0].get("spby_index", 0)
+            assert (edited["ocr_desc"], edited["ocr_qty"], edited["ocr_unit_price"]) == ("Kertas", 1, 12500)
+            assert blank["line_total"] is None
+            assert (manual["source"], manual["line_total"]) == ("manual", 6000)
+            preview = await c.get(f"{url}/export?preview=true&format=pdf")
+            assert preview.status_code == 200, preview.text
+            confirmed = await c.post(f"{url}/confirm", headers={"X-SPJ-Revision": preview.headers["x-spj-revision"]})
+            assert confirmed.status_code == 200, confirmed.text
+            generated = await c.post(f"{url}/generate", json={})
+            assert generated.status_code == 200, generated.text
+            output_id = generated.json()["spj_output"]["id"]
+            artifact = await c.get(f"/api/spj/outputs/{output_id}/files/xlsx")
+            assert artifact.status_code == 200
+            with ZipFile(BytesIO(artifact.content)) as workbook:
+                sheet = etree.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
+                values = sheet.xpath("//*[local-name()='t' or local-name()='v']/text()")
+            assert "Kertas A4" in values
+            assert "Ongkos kirim" in values
+            assert "32000" in values
+    asyncio.run(run())
 
 
 def test_generate_requires_confirmation_without_creating_package(tmp_path, monkeypatch):
