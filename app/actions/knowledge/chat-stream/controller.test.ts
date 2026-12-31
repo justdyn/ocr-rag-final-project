@@ -19,6 +19,7 @@ type ChatUpstreamBody = {
   stream?: boolean
   scope_id?: string
   attachment_file_ids?: string[]
+  edit_from_message_id?: string
 }
 
 let originalFetch = globalThis.fetch
@@ -206,5 +207,29 @@ describe('knowledge chatStream proxy', () => {
     assert.equal(response.status, 200)
     // Empty strings / non-strings dropped; duplicates kept in order (backend dedupes).
     assert.deepEqual(chatUpstream.attachmentFileIds, ['file-a', 'file-b', 'file-a'])
+  })
+
+  it('forwards edit_from_message_id for a retry and refuses it without a conversation', async () => {
+    let cookie = await sessionCookieHeader(MOCK_TOKEN)
+    let href = routes.knowledge.chatStream.completions.href({ knowledgeId: 'kb-1' })
+    let post = (body: unknown) => router.fetch(new Request(`http://localhost${href}`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(body),
+    }))
+
+    chatUpstream.body = null
+    let response = await post({ query: 'Ask again', conversation_id: 'conv-1', edit_from_message_id: ' msg-user ' })
+    assert.equal(response.status, 200)
+    assert.equal((chatUpstream.body as ChatUpstreamBody | null)?.edit_from_message_id, 'msg-user')
+
+    chatUpstream.body = null
+    response = await post({ query: 'Ask again', edit_from_message_id: 'msg-user' })
+    assert.equal(response.status, 400)
+    assert.equal(chatUpstream.body, null, 'never reaches the backend')
+
+    response = await post({ query: 'Plain send', conversation_id: 'conv-1' })
+    assert.equal(response.status, 200)
+    assert.equal((chatUpstream.body as ChatUpstreamBody | null)?.edit_from_message_id, undefined)
   })
 })

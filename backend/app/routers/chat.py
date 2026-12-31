@@ -50,6 +50,7 @@ async def chat_completions(
             conversation_id=body.conversation_id,
             k=body.k,
             attachment_file_ids=body.attachment_file_ids,
+            edit_from_message_id=body.edit_from_message_id,
         )
     if not body.stream or not body.attachment_file_ids:
         try:

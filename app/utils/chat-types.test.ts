@@ -89,6 +89,8 @@ describe('messagesFromPersisted — attachments', () => {
     assert.deepEqual(messages[0].attachments, [snapshot])
     assert.equal(messages[1].attachments, undefined)
     assert.equal(messages[1].messageId, 'a1')
+    // User turns carry their id too, so history loaded on reload can be retried or edited.
+    assert.equal(messages[0].messageId, 'u1')
     assert.equal(messages[2].attachments, undefined)
   })
 

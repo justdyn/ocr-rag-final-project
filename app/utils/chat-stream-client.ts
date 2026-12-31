@@ -96,12 +96,17 @@ export function applyChatSseFrame(
   }
 
   if (event === 'sources') {
-    let payload = data as { sources?: ChatSource[]; conversation_id?: string }
+    let payload = data as { sources?: ChatSource[]; conversation_id?: string; user_message_id?: string }
     let sources = Array.isArray(payload.sources) ? payload.sources : []
     // Conversation is created in prepare_chat before tokens — pin it here so
     // the client can replaceState to /chat/:id before `done` (F5 mid-stream safe).
     if (typeof payload.conversation_id === 'string' && payload.conversation_id) {
       state.conversationId = payload.conversation_id
+    }
+    // The persisted prompt id makes this turn retryable/editable without a reload.
+    let prompt = state.messages[assistantIndex - 1]
+    if (prompt?.role === 'user' && typeof payload.user_message_id === 'string' && payload.user_message_id) {
+      state.messages[assistantIndex - 1] = { ...prompt, messageId: payload.user_message_id }
     }
     state.messages[assistantIndex] = { ...current, sources }
     return
@@ -176,6 +181,8 @@ export async function runKnowledgeChatStream(params: {
   query: string
   conversationId: string | null
   attachmentFileIds?: string[]
+  /** Retry/edit: server deletes this user turn and everything after it first. */
+  editFromMessageId?: string | null
   state: ChatStreamMutableState
   assistantLocalId: string
   signal?: AbortSignal
@@ -198,6 +205,7 @@ export async function runKnowledgeChatStream(params: {
         ...(params.attachmentFileIds?.length
           ? { attachment_file_ids: params.attachmentFileIds }
           : {}),
+        ...(params.editFromMessageId ? { edit_from_message_id: params.editFromMessageId } : {}),
       }),
       signal,
     },

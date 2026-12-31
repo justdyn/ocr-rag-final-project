@@ -348,3 +348,84 @@ describe('ChatMessageBubble — user attachment thumbs', () => {
     view.cleanup()
   })
 })
+
+describe('ChatMessageBubble — user turn actions', () => {
+  let DomEvent = (dom as unknown as { Event: typeof Event }).Event
+  function fire(el: Element, type: string, props: Record<string, unknown> = {}) {
+    let event = new DomEvent(type, { bubbles: true, cancelable: true })
+    for (let [key, value] of Object.entries(props)) Object.defineProperty(event, key, { value })
+    el.dispatchEvent(event)
+  }
+  let prompt: ChatMessage = { localId: 'u1', role: 'user', content: 'Hello thread', sources: [] }
+
+  it('offers Retry, Edit and Copy; Retry resends the same text', async () => {
+    let sent: string[] = []
+    let view = render(<ChatMessageBubble message={prompt} onResend={(text) => sent.push(text)} />)
+    let labels = Array.from(view.$$('[data-user-actions] button')).map((b) => b.getAttribute('aria-label'))
+    assert.deepEqual(labels, ['Retry', 'Edit message', 'Copy message'])
+    await view.act(() => (view.$('button[aria-label="Retry"]') as HTMLButtonElement).click())
+    assert.deepEqual(sent, ['Hello thread'])
+    view.cleanup()
+  })
+
+  it('keeps only Copy when the turn cannot be resent (streaming or before an SPJ package)', () => {
+    let view = render(<ChatMessageBubble message={prompt} />)
+    let labels = Array.from(view.$$('[data-user-actions] button')).map((b) => b.getAttribute('aria-label'))
+    assert.deepEqual(labels, ['Copy message'])
+    view.cleanup()
+  })
+
+  it('edits inline: Send resends the trimmed text, an empty draft cannot be sent', async () => {
+    let sent: string[] = []
+    let view = render(<ChatMessageBubble message={prompt} onResend={(text) => sent.push(text)} />)
+    await view.act(() => (view.$('button[aria-label="Edit message"]') as HTMLButtonElement).click())
+    let field = view.$('textarea[aria-label="Edit message"]') as HTMLTextAreaElement
+    assert.equal(field.value, 'Hello thread')
+    assert.equal(view.$('[data-user-bubble]'), null, 'pill is replaced by the editor')
+    assert.equal(view.$('[data-user-actions]'), null, 'actions hide while editing')
+
+    field.value = '   '
+    await view.act(() => fire(field, 'input'))
+    assert.equal((view.$('button[type="submit"]') as HTMLButtonElement).disabled, true)
+    await view.act(() => fire(view.$('form[data-user-editor]')!, 'submit'))
+    assert.deepEqual(sent, [])
+
+    field.value = '  Revised question  '
+    await view.act(() => fire(field, 'input'))
+    assert.equal((view.$('button[type="submit"]') as HTMLButtonElement).disabled, false)
+    await view.act(() => fire(view.$('form[data-user-editor]')!, 'submit'))
+    assert.deepEqual(sent, ['Revised question'])
+    assert.equal(view.$('form[data-user-editor]'), null)
+    view.cleanup()
+  })
+
+  it('Escape and Cancel leave the turn untouched', async () => {
+    let sent: string[] = []
+    let view = render(<ChatMessageBubble message={prompt} onResend={(text) => sent.push(text)} />)
+    await view.act(() => (view.$('button[aria-label="Edit message"]') as HTMLButtonElement).click())
+    await view.act(() => fire(view.$('textarea')!, 'keydown', { key: 'Escape' }))
+    assert.equal(view.$('[data-user-bubble] p')?.textContent, 'Hello thread')
+
+    await view.act(() => (view.$('button[aria-label="Edit message"]') as HTMLButtonElement).click())
+    let cancel = Array.from(view.$$('form[data-user-editor] button')).find((b) => b.textContent === 'Cancel') as HTMLButtonElement
+    await view.act(() => cancel.click())
+    assert.ok(view.$('[data-user-bubble]'))
+    assert.deepEqual(sent, [])
+    view.cleanup()
+  })
+
+  it('copies the prompt text and confirms it', async () => {
+    let copied: string[] = []
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      value: { writeText: async (text: string) => { copied.push(text) } },
+      configurable: true,
+    })
+    let view = render(<ChatMessageBubble message={prompt} />)
+    await view.act(async () => (view.$('button[aria-label="Copy message"]') as HTMLButtonElement).click())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.deepEqual(copied, ['Hello thread'])
+    assert.equal(view.$('[data-user-actions] [role="status"]')?.textContent, 'Copied')
+    view.cleanup()
+    Reflect.deleteProperty(globalThis.navigator, 'clipboard')
+  })
+})

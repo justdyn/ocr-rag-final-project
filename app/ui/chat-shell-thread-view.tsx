@@ -28,6 +28,7 @@ import { reviewerHostStyle } from './styles/chat-shell/main-styles.ts'
 import { FileReviewer } from './file-reviewer/panel.tsx'
 import { ChatReviewerControls, MinimizeChat } from './file-reviewer/chat-controls.tsx'
 import type { FilePreview, PreviewCandidate } from '../utils/file-preview-types.ts'
+import { lastLockedIndex } from '../utils/chat-resend.ts'
 
 export function renderChatShellThread({
   authenticated,
@@ -39,6 +40,7 @@ export function renderChatShellThread({
   streamError,
   composerReset,
   sendQuery,
+  resendMessage,
   onScopeReady,
   title,
   bindListScroll,
@@ -68,6 +70,8 @@ export function renderChatShellThread({
   streamError: ChatStreamError | null
   composerReset: number
   sendQuery: (query: string, sent: SentAttachment[]) => void
+  /** Retry or edit a user turn (content is the text to send). */
+  resendMessage?: (localId: string, content: string) => void
   onScopeReady: (id: string, name: string) => void
   title?: string
   bindListScroll: (node: HTMLElement) => void
@@ -103,6 +107,7 @@ export function renderChatShellThread({
     (messages.length > 0 || Boolean(conversationId))
   let banner = streamError ? chatErrorBannerCopy(streamError) : null
   let showEmptyStage = !inChatMode
+  let lockedIndex = lastLockedIndex(messages)
 
   let composer = (
     <ChatShellComposer
@@ -185,6 +190,9 @@ export function renderChatShellThread({
                   message={message}
                   animateEntrance={shouldAnimate}
                   streaming={streaming && index === messages.length - 1}
+                  onResend={resendMessage && !streaming && message.role === 'user' && index > lockedIndex
+                    ? (content: string) => resendMessage(message.localId, content)
+                    : undefined}
                 />
               )
             })}

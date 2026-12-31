@@ -31,6 +31,7 @@ from app.models.file import File
 from app.models.message import Message
 from app.schemas.chat import ChatCompletionResponse, ChatSource
 from app.schemas.query import QueryChunkResult
+from app.services.conversations import TruncateError, truncate_messages_from
 from app.services.llm.base import LLMConfigError, LLMProvider, LLMProviderError
 from app.services.llm.openai_compatible import get_llm_provider
 from app.services.llm.prompt import build_rag_messages
@@ -212,13 +213,20 @@ async def prepare_chat(
     conversation_id: str | None = None,
     k: int | None = None,
     attachment_file_ids: list[str] | None = None,
+    edit_from_message_id: str | None = None,
     provider_factory: ProviderFactory | None = None,
 ) -> tuple[ChatPrepared, LLMProvider]:
     """Retrieve chunks, build prompt, ensure conversation + user message exist.
 
     Validates LLM config up front so streaming handlers fail before the SSE
-    body starts when the key is missing.
+    body starts when the key is missing. With ``edit_from_message_id`` (retry or
+    edit), that user turn and everything after it are removed in the same commit
+    that writes the replacement turn, so a failure leaves the thread untouched.
     """
+    if edit_from_message_id and not conversation_id:
+        raise ChatServiceError(
+            "invalid_edit_target", "Retry and edit need an existing conversation.", 400
+        )
     settings = get_settings()
     resolved = await resolve_llm_settings(db)
     if not (resolved.api_key or "").strip():
@@ -254,6 +262,13 @@ async def prepare_chat(
         query=query,
         llm_model=resolved.model,
     )
+    if edit_from_message_id:
+        try:
+            await truncate_messages_from(
+                db, conversation_id=convo.id, message_id=edit_from_message_id
+            )
+        except TruncateError as exc:
+            raise ChatServiceError(exc.code, exc.message, exc.status_code) from exc
 
     if provider_factory is not None:
         provider = provider_factory()
@@ -411,6 +426,8 @@ async def stream_chat_events(
         {
             "sources": prepared.sources,
             "conversation_id": prepared.conversation_id,
+            # Lets the client retry or edit a turn it sent in this session.
+            "user_message_id": prepared.user_message_id,
         },
     )
 

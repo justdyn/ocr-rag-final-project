@@ -16,6 +16,9 @@ class ChatCompletionRequest(BaseModel):
     # Optional per-message attachment record: file ids uploaded by the same user,
     # resolved into a snapshot on the persisted user message (untrusted → filtered).
     attachment_file_ids: list[str] | None = Field(default=None, max_length=12)
+    # Retry / edit: this user turn and every later message are deleted before the
+    # new turn is written, so history and the rebuilt prompt match what the UI shows.
+    edit_from_message_id: str | None = Field(default=None, min_length=1, max_length=36)
     stream: bool = True
     k: int | None = Field(
         default=None,
