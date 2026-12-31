@@ -88,3 +88,43 @@ it('keeps a removed draft rendered until its close slide ends, then focuses an e
   assert.equal(state.props.reviewerCandidate, undefined)
   assert.deepEqual(focused, ['Attach'])
 })
+
+it('remembers full view across reviewer openings and reloads, and a ?view= link still wins', async (t) => {
+  let saved = new Map<string, string>()
+  let localStorage = { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => { saved.set(key, value) }, removeItem: (key: string) => { saved.delete(key) } }
+  Object.assign(win, { localStorage })
+  let aborts: AbortController[] = []
+  t.after(() => { for (let abort of aborts) abort.abort(); Reflect.deleteProperty(win, 'localStorage'); location.href = 'http://localhost/chat/c1?preview=sent&view=split' })
+  let create = (tasks?: (() => void)[]) => {
+    let abort = new AbortController(); aborts.push(abort)
+    let handle = { signal: abort.signal, update: () => {}, queueTask: (task: () => void) => tasks ? tasks.push(task) : task() }
+    return createReviewerState(handle as unknown as Parameters<typeof createReviewerState>[0], () => [message('sent')], () => 'c1')
+  }
+
+  location.href = 'http://localhost/chat/c1'
+  let state = create()
+  state.props.onDraftPreviewOpen('sent')
+  assert.equal(state.props.reviewerMode, 'split')
+  state.props.onReviewerMode('full')
+  assert.equal(saved.get('tensho:reviewer-view'), 'full')
+  state.props.onReviewerClose(false)
+  state.props.onDraftPreviewOpen('sent')
+  assert.equal(state.props.reviewerMode, 'full', 'the next opening starts in the last chosen view')
+  // Minimizing the chat card is not a split/full choice.
+  state.props.onReviewerMode('full-chat')
+  state.props.onReviewerMode('full')
+  assert.equal(saved.get('tensho:reviewer-view'), 'full')
+
+  // Reload with ?preview and no ?view: storage is read in the post-render task, not during setup.
+  location.href = 'http://localhost/chat/c1?preview=sent'
+  let tasks: (() => void)[] = []
+  let reloaded = create(tasks)
+  assert.equal(reloaded.props.reviewerMode, 'none', 'the hydrating render matches the server, which has no reviewer')
+  for (let task of tasks.splice(0)) task()
+  assert.equal(reloaded.props.reviewerMode, 'full')
+
+  location.href = 'http://localhost/chat/c1?preview=sent&view=split'
+  let linked = create()
+  assert.equal(linked.props.reviewerMode, 'split')
+  assert.equal(saved.get('tensho:reviewer-view'), 'full', 'following a link does not overwrite the saved choice')
+})

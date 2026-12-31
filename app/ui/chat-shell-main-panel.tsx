@@ -10,14 +10,16 @@ import { renderChatShellThread } from './chat-shell-thread-view.tsx'
 import { chatShellScopeKey } from '../utils/chat-shell-scope.ts'
 import { shellChatHref } from '../utils/chat-shell-urls.ts'
 import {
+  CHAT_BOTTOM_THRESHOLD_PX,
   createFollowScrollScheduler,
-  isNearBottom,
-  shouldEvaluateScroll,
+  distanceFromBottom,
+  followAfterScroll,
 } from '../utils/chat-scroll.ts'
 import {
   animate,
   animateScrollBottom,
   animateScrollFab,
+  stopScrollBottom,
 } from '../utils/motion.ts'
 import {
   cloneInitialMessages,
@@ -39,6 +41,7 @@ import {
 import { takePendingChatKnowledge } from '../utils/library-attach.ts'
 import { paintGeneratingIndicator, updateDockDepth } from './chat-shell/dock-depth.ts'
 import { createReviewerState } from './file-reviewer/reviewer-state.ts'
+import { smoothChatScroll } from './chat-shell/chat-lenis.ts'
 
 export interface ChatShellMainPanelProps extends SerializableProps {
   authenticated?: boolean
@@ -92,6 +95,7 @@ export const ChatShellMainPanel = clientEntry(
     let shouldAutoFollow = true
     let showScrollFab = false
     let boundScrollNode: HTMLElement | null = null
+    let smoothScroll: AbortController | null = null
     let lastScrollTop: number | null = null
     let dockDepthAnimation: ReturnType<typeof animate> | undefined
     const reviewer = createReviewerState(handle, () => messages, () => conversationId)
@@ -106,6 +110,7 @@ export const ChatShellMainPanel = clientEntry(
       abortController?.abort()
       followScroll.cancel()
       dockDepthAnimation?.stop()
+      smoothScroll?.abort()
       if (boundScrollNode) {
         boundScrollNode.removeEventListener('scroll', onListScroll)
         boundScrollNode = null
@@ -143,18 +148,20 @@ export const ChatShellMainPanel = clientEntry(
       if ((top > 1) !== ((lastScrollTop ?? 0) > 1)) {
         dockDepthAnimation = updateDockDepth(listEl, top > 1, dockDepthAnimation)
       }
-      // Our follow tween fires scroll events too, and lands short of the bottom
-      // when content grew mid-tween — skip ours, always honor user scroll-up.
-      let evaluate = shouldEvaluateScroll({
+      // Our follow glide fires scroll events too, and lands short of the bottom
+      // when content grew mid-glide — skip ours, always honor user scroll-up.
+      let distance = distanceFromBottom(listEl)
+      let follow = followAfterScroll({
         top,
         lastTop: lastScrollTop,
+        distance,
         isProgrammaticScroll: followScroll.isProgrammaticScroll(),
       })
       lastScrollTop = top
-      if (!evaluate) return
-      let near = isNearBottom(listEl)
-      shouldAutoFollow = near
-      syncScrollFab(!near && messages.length > 0)
+      if (follow === null) return
+      if (!follow) stopScrollBottom(listEl)
+      shouldAutoFollow = follow
+      syncScrollFab(distance > CHAT_BOTTOM_THRESHOLD_PX && messages.length > 0)
     }
 
     function bindListScroll(node: HTMLElement) {
@@ -167,10 +174,17 @@ export const ChatShellMainPanel = clientEntry(
       lastScrollTop = node.scrollTop
       updateDockDepth(node, lastScrollTop > 1)
       node.addEventListener('scroll', onListScroll, { passive: true })
+      smoothScroll?.abort()
+      smoothScroll = new AbortController()
+      smoothChatScroll(node, smoothScroll.signal)
     }
 
     function requestFollowScroll() {
-      handle.queueTask(() => followScroll.schedule())
+      handle.queueTask(() => {
+        if (shouldAutoFollow) followScroll.schedule()
+        // Paused: new lines grow the gap without a scroll event, so surface ↓ here.
+        else if (listEl) syncScrollFab(distanceFromBottom(listEl) > CHAT_BOTTOM_THRESHOLD_PX && messages.length > 0)
+      })
     }
 
     function jumpToBottom() {

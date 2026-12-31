@@ -4,6 +4,7 @@ import { focusOutline } from '../primitives/button.tsx'
 import { animate, prefersReducedMotion } from '../../utils/motion.ts'
 import { clampCardOffset, positionCard, type Offset } from '../../utils/floating-position.ts'
 import { motionSeconds, reviewerEase } from './reviewer-motion.ts'
+import { CLOSE_MOVE, CLOSE_SIZE, OPEN_MOVE, OPEN_SIZE, cardPoses, chatButtonBox, readPose, startCardMotion, type CardMotion, type CardStep } from './card-motion.ts'
 
 type Mode = 'none'|'split'|'full'|'full-chat'|'sheet-chat'
 export type ChatReviewerControlsProps = { mode: Mode; setMode:(mode:Mode)=>void; title:string; mobile?:boolean; fileId:string; conversationId:string; renderChat?: (minimize: (event: MouseEvent) => void) => RemixNode }
@@ -14,6 +15,7 @@ export function ChatReviewerControls(handle: Handle<ChatReviewerControlsProps>) 
   let frame = 0, pending: Offset | null = null, sheetStart: { y:number; height:number; time:number; sheet:HTMLElement } | null = null
   let observer: ResizeObserver | null = null
   let motion: { node: HTMLElement; controls: { stop(): void; then(onfulfilled: () => void): Promise<void> } }[] = [], motionGeneration = 0
+  let cardMotion: CardMotion | null = null, cardLeftover: CardMotion | null = null
   let closing = false
   let sheetButton: HTMLButtonElement | null = null, skipSheetClick = false
   handle.signal.addEventListener('abort', () => {
@@ -65,32 +67,59 @@ export function ChatReviewerControls(handle: Handle<ChatReviewerControlsProps>) 
       done?.()
     })
   }
-  function stopMotion() { motionGeneration++;for (let animation of motion){animation.controls.stop();clearMotionStyles(animation.node)} motion=[] }
+  function stopMotion() {
+    motionGeneration++
+    for (let animation of motion){animation.controls.stop();clearMotionStyles(animation.node)}
+    motion=[]
+    cardMotion?.stop(); cardMotion = null
+    cardLeftover?.clear(); cardLeftover = null
+  }
+  /**
+   * Runs an open or close motion on the chat card or sheet. `afterClose` swaps the mode once the end pose
+   * is reached; the end pose stays inline until that render hides the card, so it never flashes back.
+   */
+  function runCard(steps: CardStep[], holdFrames: number, afterClose?: () => void, mark?: string) {
+    const generation = motionGeneration
+    const run = cardMotion = startCardMotion(steps, { holdFrames, mark })
+    void run.finished.then(completed => {
+      if (!completed || generation !== motionGeneration) return
+      cardMotion = null
+      if (!afterClose) { run.clear(); return }
+      cardLeftover = run
+      afterClose()
+      handle.queueTask(() => { if (cardLeftover === run) { cardLeftover = null; run.clear() } })
+    })
+  }
   function morph(expand: boolean) {
     const nodes = cardNodes()
-    const visuals = nodes.map(node => {
-      const style = getComputedStyle(node)
-      return { transform: style.transform, opacity: Number(style.opacity) }
-    })
-    const wasAnimating = motion.length > 0
+    if (!nodes.length) { stopMotion(); if (!expand) minimize(); return }
+    // Read the live pose before stopping, so a reversal mid-motion continues from where the card is.
+    // The scroll region and the header row fade; the white box around them does not.
+    const contents = nodes.map(node => (node.matches('[data-chat-column]') ? node.querySelector('[data-chat-scroll]') : node.firstElementChild) as HTMLElement | null)
+    const interrupted = cardMotion !== null
+    const live = interrupted ? nodes.map(readPose) : null
+    const liveFade = interrupted ? contents.map(node => (node ? Number(getComputedStyle(node).opacity) : 1)) : null
     stopMotion()
-    const generation = motionGeneration
-    const animations = nodes.map((node, index) => {
-      const rect = node.getBoundingClientRect()
-      const collapsed = translation(innerWidth - 46 - rect.left - rect.width / 2, innerHeight - 46 - rect.top - rect.height / 2)
-        + ` scale(${44 / rect.width}, ${44 / rect.height})`
-      const neutral = 'translate(0px, 0px) scale(1, 1)'
-      const from = wasAnimating ? visuals[index]! : { transform: expand ? collapsed : neutral, opacity: expand ? 0 : 1 }
-      node.style.transform = from.transform
-      node.style.opacity = String(from.opacity)
-      return animateReviewer(node, {
-        transform: [from.transform, expand ? neutral : collapsed],
-        opacity: [from.opacity, expand ? 1 : 0],
-      }, { duration: motionSeconds('base'), ease: reviewerEase })
+    // All layout reads first, then the writes in startCardMotion: one forced layout, no thrash.
+    const rects = nodes.map(node => node.getBoundingClientRect())
+    const button = chatButtonBox(innerWidth, innerHeight)
+    // Position and size run on separate springs: the card heads for the button faster than it shrinks.
+    const steps = nodes.flatMap((node, index): CardStep[] => {
+      const poses = cardPoses(rects[index]!, rects[0]!, button)
+      const from = live ? { ...poses.open, ...live[index] } : expand ? poses.start : poses.open
+      const to = expand ? poses.open : poses.tucked
+      const content = contents[index]
+      const fade = liveFade?.[index] ?? 1
+      // Opening, as in ChatGPT: the content shows at full size from the first frame and only the
+      // white panel (the `::before` layer drawn while `data-card-unfold` is set) grows behind it.
+      // Closing clips the card itself, so the content disappears with the shrinking box.
+      return [
+        { node, from: { transform: from.transform }, to: { transform: to.transform }, timing: expand ? OPEN_MOVE : CLOSE_MOVE },
+        { node, from: { clipPath: from.clipPath }, to: { clipPath: to.clipPath }, timing: expand ? OPEN_SIZE : CLOSE_SIZE, ...(expand ? { pseudo: '::before' as const } : {}) },
+        ...(content && (!expand || fade < 1) ? [{ node: content, from: { opacity: fade }, to: { opacity: expand ? 1 : 0 }, timing: expand ? OPEN_SIZE : CLOSE_SIZE }] : []),
+      ]
     })
-    void Promise.all(animations).then(() => finishMotion(generation, () => {
-      if (!expand) minimize()
-    }))
+    runCard(steps, expand && !interrupted ? 2 : 0, expand ? undefined : minimize, expand ? 'data-card-unfold' : undefined)
   }
   function minimize() {
     closing = false
@@ -121,26 +150,50 @@ export function ChatReviewerControls(handle: Handle<ChatReviewerControlsProps>) 
     if (shouldAnimate && !handle.props.mobile) hostNode()?.setAttribute('data-card-opening', '')
     handle.props.setMode(handle.props.mobile ? 'sheet-chat' : 'full-chat')
     handle.queueTask(() => {
-      const card = cardNodes()[0]
-      if (card && !handle.props.mobile) {
+      const column = cardNodes()[0]
+      if (column && !handle.props.mobile) {
         onResize()
         if (shouldAnimate) morph(true)
-      } else if (card && shouldAnimate) {
-        const generation = motionGeneration
-        const animations = [animateReviewer(card, { transform: ['translateY(100%)', 'translateY(0)'] }, { duration: motionSeconds('base'), ease: reviewerEase })]
+      } else if (column && shouldAnimate) {
+        const steps: CardStep[] = [{ node: column, from: { transform: 'translateY(100%)' }, to: { transform: 'translateY(0px)' }, timing: OPEN_SIZE }]
         const backdrop = document.querySelector<HTMLElement>('[data-sheet-backdrop]')
-        if (backdrop) animations.push(animateReviewer(backdrop, { opacity: [0, 1] }, { duration: motionSeconds('base'), ease: reviewerEase }))
-        void Promise.all(animations).then(() => finishMotion(generation))
+        if (backdrop) steps.push({ node: backdrop, from: { opacity: 0 }, to: { opacity: 1 }, timing: OPEN_SIZE })
+        runCard(steps, 2)
       }
       hostNode()?.removeAttribute('data-card-opening')
       document.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')?.focus({ preventScroll: true })
     })
   }
-  function closeSheet() { stopMotion();if(!prefersReducedMotion()){let sheet=document.querySelector<HTMLElement>('[data-chat-column]');if(sheet){let generation=motionGeneration,from=getComputedStyle(sheet).transform,anim=animateReviewer(sheet,{transform:[from,'translateY(100%)']},{duration:motionSeconds('base'),ease:reviewerEase});void anim.then(()=>finishMotion(generation,()=>{handle.props.setMode('full');handle.queueTask(()=>document.querySelector<HTMLElement>('[aria-label="Open chat"]')?.focus())}));return}}handle.props.setMode('full');handle.queueTask(()=>document.querySelector<HTMLElement>('[aria-label="Open chat"]')?.focus()) }
-  function onSheetPointerDown(event:PointerEvent) { let sheet=document.querySelector<HTMLElement>('[data-chat-column]');if(!sheet)return;sheetStart={y:event.clientY,height:sheet.getBoundingClientRect().height,time:performance.now(),sheet};(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId) }
+  function closeSheet() {
+    const done = () => { handle.props.setMode('full'); handle.queueTask(() => document.querySelector<HTMLElement>('[aria-label="Open chat"]')?.focus()) }
+    const sheet = document.querySelector<HTMLElement>('[data-chat-column]')
+    if (prefersReducedMotion() || !sheet) { stopMotion(); done(); return }
+    // Start from where a drag or an unfinished open left the sheet, read before stopping clears it.
+    const transform = getComputedStyle(sheet).transform
+    const backdrop = document.querySelector<HTMLElement>('[data-sheet-backdrop]')
+    const fade = backdrop ? Number(getComputedStyle(backdrop).opacity) : 1
+    stopMotion()
+    const steps: CardStep[] = [{ node: sheet, from: { transform: transform === 'none' ? 'translateY(0px)' : transform }, to: { transform: 'translateY(100%)' }, timing: CLOSE_SIZE }]
+    if (backdrop) steps.push({ node: backdrop, from: { opacity: fade }, to: { opacity: 0 }, timing: CLOSE_SIZE })
+    runCard(steps, 0, done)
+  }
+  function onSheetPointerDown(event:PointerEvent) {
+    let sheet=document.querySelector<HTMLElement>('[data-chat-column]');if(!sheet)return
+    // Grabbing mid-slide takes over from where the sheet is; a running animation would override the drag.
+    let shift=cardMotion?new DOMMatrixReadOnly(getComputedStyle(sheet).transform).m42:0
+    stopMotion()
+    if(shift)sheet.style.transform=`translateY(${shift}px)`
+    sheetStart={y:event.clientY-shift,height:sheet.getBoundingClientRect().height,time:performance.now(),sheet};(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  }
   function onSheetPointerMove(event:PointerEvent) { if(sheetStart)sheetStart.sheet.style.transform=`translateY(${Math.max(0,event.clientY-sheetStart.y)}px)` }
-  function onSheetPointerUp(event:PointerEvent) { if(!sheetStart)return;let {sheet,y,height,time}=sheetStart,delta=event.clientY-y,fast=delta/(performance.now()-time)*1000>500,threshold=delta>height*.25;sheetStart=null;if(threshold||fast){skipSheetClick=true;closeSheet()}else sheet.style.transform='translateY(0)'; }
-  function onSheetPointerCancel() { if(sheetStart){sheetStart.sheet.style.transform='translateY(0)';sheetStart=null} }
+  function onSheetPointerUp(event:PointerEvent) { if(!sheetStart)return;let {sheet,y,height,time}=sheetStart,delta=event.clientY-y,fast=delta/(performance.now()-time)*1000>500,threshold=delta>height*.25;sheetStart=null;if(threshold||fast){skipSheetClick=true;closeSheet()}else settleSheet(sheet) }
+  function settleSheet(sheet: HTMLElement) {
+    const from = sheet.style.transform || 'translateY(0px)'
+    stopMotion()
+    if (prefersReducedMotion()) { sheet.style.removeProperty('transform'); return }
+    runCard([{ node: sheet, from: { transform: from }, to: { transform: 'translateY(0px)' }, timing: CLOSE_MOVE }], 0)
+  }
+  function onSheetPointerCancel() { if(sheetStart){let {sheet}=sheetStart;sheetStart=null;settleSheet(sheet)} }
   function onPointerDown(event: PointerEvent) {
     const target = event.target as Element
     if (!event.isPrimary || event.button !== 0 || drag || closing ||

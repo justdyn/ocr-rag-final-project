@@ -6,6 +6,7 @@ import { isDraftPreviewId, mergePreviewCandidates, resolveVanishedDraft, sameDra
 import type { FilePreview, PreviewCandidate } from '../../utils/file-preview-types.ts'
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
 import { prefersReducedMotion } from '../../utils/motion.ts'
+import { resolveReviewerView, reviewerViewPref, type ReviewerView } from '../../utils/reviewer-view-pref.ts'
 import { canSplitReviewer, watchReviewerLayout } from '../chat-shell/sidebar-reviewer-layout.ts'
 import { motionSeconds, parseTracks, reviewerAnimation, reviewerTracksAnimation } from './reviewer-motion.ts'
 
@@ -26,7 +27,7 @@ export function createReviewerState(
   let previewMotion: AbortController | null = null
   let trackMotion: AbortController | null = null
   let reviewerMode: 'none'|'split'|'full'|'full-chat'|'sheet-chat' = 'none'
-  let requestedView: 'split'|'full' = 'split'
+  let requestedView: ReviewerView = 'split'
   let reviewerMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
 
   function allCandidates() {
@@ -120,7 +121,8 @@ export function createReviewerState(
 
   function openReviewer(id: string, trigger?: HTMLElement) {
     if (!allCandidates().some((item) => item.id === id)) return
-    requestedView = canSplitReviewer() ? 'split' : 'full'
+    // A narrow window still shows full view; the saved split choice returns once there is room.
+    requestedView = reviewerViewPref.read() ?? 'split'
     reviewerMode = requestedView
     loadPreview(id, true, trigger, true)
   }
@@ -156,6 +158,7 @@ export function createReviewerState(
     if (next === 'none') { loadPreview(null, true); return }
     if (next === 'full' && (reviewerMode === 'full-chat' || reviewerMode === 'sheet-chat')) { reviewerMode = 'full'; handle.update(); return }
     requestedView = next
+    reviewerViewPref.write(next)
     const host = document.querySelector<HTMLElement>('[data-chat-host]')
     const nextMode = next === 'split' && !canSplitReviewer() ? 'full' : next
     // Read the live column widths first (mid-animation too) so a rapid second click retargets smoothly.
@@ -173,15 +176,23 @@ export function createReviewerState(
   }
 
   if (typeof window !== 'undefined') {
-    let initialId = new URL(window.location.href).searchParams.get('preview')
-    requestedView = new URL(window.location.href).searchParams.get('view') === 'full' ? 'full' : 'split'
-    // SSR renders no reviewer; open it after hydration so the first client render matches.
-    if (allCandidates().some((item) => item.id === initialId)) handle.queueTask(() => loadPreview(initialId))
+    // SSR renders no reviewer and has no localStorage: read the saved view and open the reviewer after
+    // hydration, so the first client render matches the server markup.
+    handle.queueTask(() => {
+      let url = new URL(window.location.href)
+      let initialId = url.searchParams.get('preview')
+      requestedView = resolveReviewerView(url.searchParams.get('view'), reviewerViewPref.read())
+      if (allCandidates().some((item) => item.id === initialId)) loadPreview(initialId)
+    })
     let onOpenPreview = (event: Event) => {
       let detail = (event as CustomEvent<{ id?: string; trigger?: HTMLElement; pointer?: boolean }>).detail
       if (detail?.id) openReviewer(detail.id, detail.trigger)
     }
-    let onPopState = () => { requestedView = new URL(window.location.href).searchParams.get('view') === 'full' ? 'full' : 'split'; loadPreview(new URL(window.location.href).searchParams.get('preview')) }
+    let onPopState = () => {
+      let url = new URL(window.location.href)
+      requestedView = resolveReviewerView(url.searchParams.get('view'), reviewerViewPref.read())
+      loadPreview(url.searchParams.get('preview'))
+    }
     let onResize = () => {
       reviewerMobile = window.matchMedia('(max-width: 767px)').matches
       if (reviewerMode === 'none') return

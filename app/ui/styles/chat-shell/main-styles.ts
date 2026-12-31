@@ -15,6 +15,10 @@ export const mainStyle = css({
   overflow: 'hidden',
   '&[data-reviewer-column="full"]': { display: 'none' },
   '&[data-reviewer-column="full-chat"]': { display: 'flex', position: 'absolute', left: '50%', top: 'auto', bottom: 'var(--reviewer-bottom-chrome)', width: 'min(700px, calc(100% - 48px))', height: 'var(--reviewer-card-height)', zIndex: 31, translate: 'calc(-50% + var(--reviewer-chat-x, 0px)) var(--reviewer-chat-y, 0px)', border: '1px solid var(--color-oai-border)', borderRadius: '20px', background: 'var(--color-oai-bg-primary)', boxShadow: 'var(--shadow-oai-01)', overflow: 'clip' },
+  // Opening motion: the card's surface steps aside and a `::before` panel grows behind the content
+  // (chat-controls.tsx sets data-card-unfold for the motion only). Inset 0 because overflow clips the border box.
+  '&[data-reviewer-column="full-chat"][data-card-unfold]': { background: 'transparent', borderColor: 'transparent', boxShadow: 'none' },
+  '&[data-reviewer-column="full-chat"][data-card-unfold]::before': { content: '""', position: 'absolute', inset: 0, zIndex: -1, boxSizing: 'border-box', border: '1px solid var(--color-oai-border)', borderRadius: '19px', background: 'var(--color-oai-bg-primary)', pointerEvents: 'none' },
   '&[data-reviewer-column="sheet-chat"]': { '--reviewer-chat-scroll-top': '0px', display: 'flex', position: 'fixed', left: 0, right: 0, bottom: 0, width: '100%', height: '85dvh', maxHeight: '85dvh', zIndex: 41, transform: 'translateY(0)', borderRadius: '16px 16px 0 0', background: 'var(--color-oai-bg-primary)', boxShadow: 'var(--shadow-oai-01)', overflow: 'clip', paddingBottom: 'env(safe-area-inset-bottom)' },
   '@media (max-width: 1023px)': { '&[data-reviewer-column="split"]': { display: 'none' } },
   '@media (max-width: 767px)': { '&[data-reviewer-column="full-chat"]': { display: 'none' } },
@@ -40,6 +44,8 @@ export const reviewerHostStyle = css({
     translate: 'calc(-50% + var(--reviewer-chat-x, 0px)) var(--reviewer-chat-y, 0px)',
     cursor: 'grab', touchAction: 'none', userSelect: 'none',
     '&[data-dragging]': { cursor: 'grabbing' },
+    '&[data-card-unfold]': { background: 'transparent', borderColor: 'transparent' },
+    '&[data-card-unfold]::before': { content: '""', position: 'absolute', inset: '-1px', zIndex: -1, boxSizing: 'border-box', border: '1px solid var(--color-oai-border)', borderRadius: '20px 20px 0 0', background: 'var(--color-oai-bg-primary)', pointerEvents: 'none' },
   },
   '&[data-reviewer="sheet-chat"] [data-file-reviewer]': { position: 'absolute', inset: 0, zIndex: 1, border: 0 },
   '& [data-reviewer-resize-shield]': { display: 'none' },

@@ -113,12 +113,21 @@ describe('chat shell — viewport-bound layout contract', () => {
     view.cleanup()
   })
 
+  it('the opening card draws its white panel on ::before only while data-card-unfold is set', () => {
+    let view = render(<div mix={mainStyle} data-reviewer-column="full-chat" />)
+    let text = joinedRuleText(view.$('div')!)
+    assert.match(text, /\[data-card-unfold\][^{]*\{[^}]*background:\s*transparent/, `surface steps aside, got: ${text}`)
+    assert.match(text, /\[data-card-unfold\]::before[^{]*\{[^}]*z-index:\s*-1/, `panel paints behind the content, got: ${text}`)
+    view.cleanup()
+  })
+
   it('full-bleed chat region is the inner scroller (scrollbar at panel edge)', () => {
     let view = render(<div mix={chatScrollRegionStyle} />)
     let rule = ruleFor(view.$('div'))
     assert.match(rule, /overflow-y:\s*auto/, `region owns vertical scroll, got: ${rule}`)
     assert.match(rule, /min-height:\s*0/, `region may shrink below content, got: ${rule}`)
     assert.match(rule, /width:\s*100%/, `region spans the main panel, got: ${rule}`)
+    assert.match(rule, /overscroll-behavior:\s*contain/, `edge swipes stay in the thread, got: ${rule}`)
     assert.match(
       rule,
       /padding-top:\s*52px/,

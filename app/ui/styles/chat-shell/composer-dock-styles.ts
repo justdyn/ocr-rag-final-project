@@ -10,6 +10,9 @@ export const chatScrollRegionStyle = css({
   minHeight: 0,
   width: '100%',
   overflowY: 'auto',
+  // The floating card and phone sheet sit over other scrollers: an edge swipe must not chain to
+  // them or to the page (pull-to-refresh on phones).
+  overscrollBehavior: 'contain',
   paddingTop: '52px',
   marginTop: 'var(--reviewer-chat-scroll-top, 0px)',
   '&[data-empty="false"]': {

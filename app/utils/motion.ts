@@ -79,11 +79,42 @@ export const scrollTweenRef: {
     to: number,
     durationSec: number,
     onUpdate: (value: number) => void,
+    ease?: (t: number) => number,
   ) => { stop(): void }
 } = {
-  current: (from, to, durationSec, onUpdate) =>
-    animate(from, to, { duration: durationSec, onUpdate }),
+  current: (from, to, durationSec, onUpdate, ease) =>
+    animate(from, to, { duration: durationSec, onUpdate, ease }),
 }
+
+/**
+ * A smooth-scroll engine that owns a scroller (Lenis on the chat thread). While one is registered,
+ * programmatic scrolls go through it: writing scrollTop beside it would fight its own animation.
+ */
+export type SmoothScroller = {
+  scrollTo(target: number, options: { duration: number; easing: (t: number) => number; force?: boolean }): void
+  cancel(): void
+}
+
+let smoothScrollers = new WeakMap<HTMLElement, SmoothScroller>()
+
+export function registerSmoothScroller(el: HTMLElement, scroller: SmoothScroller): () => void {
+  smoothScrollers.set(el, scroller)
+  return () => {
+    if (smoothScrollers.get(el) === scroller) smoothScrollers.delete(el)
+  }
+}
+
+/** Follow while tokens stream: short, so every frame's retarget stays close behind the newest line. */
+export const FOLLOW_SCROLL_SECONDS = 0.2
+
+/** The ↓ button glide grows with distance: a few lines settle quickly, a long thread still reads as travel. */
+export function jumpScrollSeconds(distancePx: number): number {
+  return Math.min(0.9, Math.max(0.35, distancePx / 2400))
+}
+
+const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
+const easeOutQuart = (t: number) => 1 - (1 - t) ** 4
+let jumpEnds = new WeakMap<HTMLElement, number>()
 
 /**
  * Node-test seam for Menu open/close. `animateMini`, not `animate`: the full engine turns a
@@ -183,21 +214,49 @@ export function pressFeedback() {
   })
 }
 
-export function animateScrollBottom(el: HTMLElement): void {
+/**
+ * Returns the glide length in ms so the follow scheduler can treat the whole glide as programmatic.
+ * `jump` is the ↓ button; `follow` is streaming. A follow request during a jump keeps the jump's
+ * remaining time, so new tokens retarget the glide instead of cutting it short.
+ */
+export function animateScrollBottom(el: HTMLElement, mode: 'follow' | 'jump' = 'follow'): number {
   if (prefersReducedMotion()) {
     el.scrollTop = el.scrollHeight
-    return
+    return 0
   }
+  let from = el.scrollTop
+  let to = scrollBottomTarget(el)
+  let now = performance.now()
+  let seconds = FOLLOW_SCROLL_SECONDS
+  if (mode === 'jump') {
+    seconds = jumpScrollSeconds(Math.abs(to - from))
+    jumpEnds.set(el, now + seconds * 1000)
+  } else {
+    let left = (jumpEnds.get(el) ?? 0) - now
+    if (left > seconds * 1000) seconds = left / 1000
+  }
+  let easing = mode === 'jump' ? easeOutQuart : easeOutCubic
   activeScrollAnims.get(el)?.stop()
-  let controls = scrollTweenRef.current(
-    el.scrollTop,
-    scrollBottomTarget(el),
-    0.2,
-    (value) => {
+  activeScrollAnims.delete(el)
+  let smooth = smoothScrollers.get(el)
+  if (smooth) {
+    smooth.scrollTo(to, { duration: seconds, easing, force: true })
+  } else {
+    activeScrollAnims.set(el, scrollTweenRef.current(from, to, seconds, (value) => {
       el.scrollTop = value
-    },
-  )
-  activeScrollAnims.set(el, controls)
+    }, easing))
+  }
+  return seconds * 1000
+}
+
+/**
+ * The user scrolled away: drop the pending bottom glide so it cannot drag them back down.
+ * A registered smooth scroller needs nothing here, since its own wheel input already replaced the glide.
+ */
+export function stopScrollBottom(el: HTMLElement): void {
+  activeScrollAnims.get(el)?.stop()
+  activeScrollAnims.delete(el)
+  jumpEnds.delete(el)
 }
 
 /**

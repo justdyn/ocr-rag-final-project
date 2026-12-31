@@ -17,8 +17,12 @@ import {
   animateScrollBottom,
   animateScrollFab,
   entranceUserBubble,
+  FOLLOW_SCROLL_SECONDS,
+  jumpScrollSeconds,
+  registerSmoothScroller,
   scrollBottomTarget,
   scrollTweenRef,
+  stopScrollBottom,
 } from './motion.ts'
 
 describe('entranceUserBubble', () => {
@@ -100,5 +104,56 @@ describe('animateGeneratingDots', () => {
     let dot = { style: { opacity: '', transform: '' } } as unknown as HTMLElement
     animateGeneratingDots([dot], true)
     assert.equal(dot.style.opacity, '0.45')
+  })
+})
+
+describe('animateScrollBottom with a smooth scroller', () => {
+  it('hands the glide to the registered engine instead of writing scrollTop beside it', () => {
+    ;(globalThis as unknown as Record<string, unknown>).window = { matchMedia: () => ({ matches: false }) }
+    let calls: { target: number; duration: number; easing: (t: number) => number }[] = []
+    let fake = { scrollTop: 100, scrollHeight: 2900, clientHeight: 400 }
+    let el = fake as HTMLElement
+    let unregister = registerSmoothScroller(el, { scrollTo: (target, options) => { calls.push({ target, ...options }) }, cancel: () => {} })
+    let savedTween = scrollTweenRef.current
+    scrollTweenRef.current = () => { throw new Error('framer tween must not run beside Lenis') }
+    try {
+      let ms = animateScrollBottom(el, 'jump')
+      assert.equal(calls[0]!.target, 2500)
+      assert.equal(ms, jumpScrollSeconds(2400) * 1000)
+      assert.equal(calls[0]!.easing(1), 1)
+      assert.equal(el.scrollTop, 100, 'the engine moves the scroller, not us')
+      // Tokens arrive mid-glide: the retarget keeps the glide's remaining time, not the 0.2s follow.
+      fake.scrollHeight = 3100
+      animateScrollBottom(el, 'follow')
+      assert.equal(calls[1]!.target, 2700)
+      assert.ok(calls[1]!.duration > FOLLOW_SCROLL_SECONDS, `retarget cut the glide to ${calls[1]!.duration}s`)
+      stopScrollBottom(el)
+      animateScrollBottom(el, 'follow')
+      assert.equal(calls[2]!.duration, FOLLOW_SCROLL_SECONDS)
+    } finally {
+      unregister()
+      scrollTweenRef.current = savedTween
+    }
+  })
+
+  it('jump length grows with distance within 0.35s and 0.9s', () => {
+    assert.equal(jumpScrollSeconds(100), 0.35)
+    assert.equal(jumpScrollSeconds(1200), 0.5)
+    assert.equal(jumpScrollSeconds(50_000), 0.9)
+  })
+
+  it('stopScrollBottom stops a running fallback tween so it cannot drag the reader back down', () => {
+    ;(globalThis as unknown as Record<string, unknown>).window = { matchMedia: () => ({ matches: false }) }
+    let saved = scrollTweenRef.current
+    let stopped = 0
+    scrollTweenRef.current = () => ({ stop: () => { stopped += 1 } })
+    try {
+      let el = { scrollTop: 0, scrollHeight: 900, clientHeight: 400 } as HTMLElement
+      animateScrollBottom(el)
+      stopScrollBottom(el)
+      assert.equal(stopped, 1)
+    } finally {
+      scrollTweenRef.current = saved
+    }
   })
 })
