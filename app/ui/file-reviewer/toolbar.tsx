@@ -22,9 +22,9 @@ type ToolbarProps = {
 export function ReviewerToolbar(handle: Handle<ToolbarProps>) {
   return () => {
     let { candidate, candidates, mode, setMode, switchFile, close, zoom, setZoom } = handle.props
-    let download = candidate.outputId
+    let download = candidate.src ?? (candidate.outputId
       ? routes.spjOutput.file.href({ outputId: candidate.outputId, kind: candidate.kind })
-      : routes.files.content.href({ fileId: candidate.id })
+      : routes.files.content.href({ fileId: candidate.id }))
     let modeLabel = mode === 'split' ? 'Enter full view' : 'Exit full view'
     let image = candidate.kind === 'image'
     let labels = image ? imageReviewerMenuLabels(candidates) : candidates.map(file => file.filename)

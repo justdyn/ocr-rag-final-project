@@ -15,6 +15,7 @@ for (let key of [
   'window',
   'HTMLElement',
   'Element',
+  'SVGElement',
   'Node',
   'NodeList',
   'Text',
@@ -61,6 +62,7 @@ after(() => {
 })
 
 // --- dynamic imports after the shim -----------------------------------------
+import type { PreviewCandidate } from '../utils/file-preview-types.ts'
 let { render } = await import('remix/component/test')
 let { routes } = await import('../routes.ts')
 let { SHELL_COPY } = await import('../utils/chat-shell-copy.ts')
@@ -255,6 +257,63 @@ describe('chat-shell-composer component', () => {
       onSpjDraftOpen: () => {},
     }
   }
+
+  it('opens image drafts in the reviewer, keeps PDF drafts in the popover, and syncs the draft list', async t => {
+    let previous = { XMLHttpRequest: globals.XMLHttpRequest, showPopover: dom.HTMLElement.prototype.showPopover, fetch: globalThis.fetch }
+    globals.XMLHttpRequest = class {
+      upload = {}
+      status = 0
+      responseText = ''
+      onload?: () => void
+      open() {}
+      setRequestHeader() {}
+      abort() {}
+      send(body: FormData) {
+        let filename = (body.get('file') as File).name
+        this.status = 201
+        this.responseText = JSON.stringify({ file: { id: `id-${filename}`, filename, status: 'ready' } })
+        queueMicrotask(() => this.onload?.())
+      }
+    }
+    globalThis.fetch = async () => new Response('{}', { status: 200 })
+    let popovers: string[] = []
+    dom.HTMLElement.prototype.showPopover = function () { popovers.push(this.id) }
+    let lists: PreviewCandidate[][] = []
+    let opened: { id: string; trigger: HTMLElement }[] = []
+    let view = render(<ChatShellComposer {...defaultProps()}
+      onDraftPreviews={(list) => { lists.push(list) }}
+      onDraftPreviewOpen={(id, trigger) => { opened.push({ id, trigger }) }} />)
+    t.after(() => {
+      view.cleanup()
+      globals.XMLHttpRequest = previous.XMLHttpRequest
+      dom.HTMLElement.prototype.showPopover = previous.showPopover
+      globalThis.fetch = previous.fetch
+    })
+
+    let input = view.$('input[type="file"]') as HTMLInputElement
+    Object.defineProperty(input, 'files', { value: [
+      new File(['x'], 'nota.jpeg', { type: 'image/jpeg' }), new File(['x'], 'surat.pdf', { type: 'application/pdf' }),
+    ] })
+    input.dispatchEvent(new dom.Event('change', { bubbles: true }))
+    await view.act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    assert.deepEqual(lists.map((list) => list.map((item) => [item.filename, item.draft?.fileId])),
+      [[['nota.jpeg', null]], [['nota.jpeg', 'id-nota.jpeg']], [['nota.jpeg', 'id-nota.jpeg']]])
+
+    let thumb = view.$('[aria-label="Preview nota.jpeg"]') as HTMLButtonElement
+    await view.act(() => thumb.click())
+    assert.equal(opened.length, 1)
+    assert.match(opened[0]!.id, /^draft:./)
+    assert.equal(opened[0]!.id, lists[0]![0]!.id)
+    assert.equal(opened[0]!.trigger, thumb)
+    assert.deepEqual(popovers, [])
+
+    await view.act(() => (view.$('[aria-label="Preview surat.pdf"]') as HTMLButtonElement).click())
+    assert.equal(opened.length, 1)
+    assert.deepEqual(popovers, ['composer-attachment-preview'])
+
+    await view.act(() => (view.$('[aria-label="Remove nota.jpeg"]') as HTMLButtonElement).click())
+    assert.deepEqual(lists.at(-1), [])
+  })
 
   it('renders Draft SPJ button when authenticated with knowledgeId', () => {
     let view = render(<ChatShellComposer {...defaultProps()} />)

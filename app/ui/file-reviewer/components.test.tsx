@@ -43,6 +43,15 @@ describe('reviewer read-only controls', () => {
     assert.equal(view.$('[aria-label="Close reviewer"]')?.parentElement?.textContent, 'Exit full view')
   })
 
+  it('shows and downloads a draft image from its local blob', t => {
+    const draft = { id: 'draft:a', filename: 'nota.jpeg', kind: 'image' as const, src: 'blob:x' }
+    const view = render(<FileReviewer candidates={[draft]} candidate={draft} mode="full" title="Preview"
+      data={null} loading={false} error={null} onMode={() => {}} onSwitch={() => {}} onClose={() => {}} />)
+    t.after(view.cleanup)
+    assert.equal(view.$('img[data-reviewer-image-el]')?.getAttribute('src'), 'blob:x')
+    assert.equal(view.$('a[download="nota.jpeg"]')?.getAttribute('href'), 'blob:x')
+  })
+
   it('opens images at 100% and preserves the spreadsheet zoom when switching back', async t => {
     const previousMatchMedia = window.matchMedia
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: true }) })

@@ -2,7 +2,8 @@ import type { Handle } from 'remix/component'
 import { routes } from '../../routes.ts'
 import type { ChatMessage } from '../../utils/chat-types.ts'
 import { previewCandidates } from '../../utils/sheet-window.ts'
-import type { FilePreview } from '../../utils/file-preview-types.ts'
+import { isDraftPreviewId, mergePreviewCandidates, resolveVanishedDraft, sameDraftCandidates } from '../../utils/draft-preview.ts'
+import type { FilePreview, PreviewCandidate } from '../../utils/file-preview-types.ts'
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
 import { prefersReducedMotion } from '../../utils/motion.ts'
 import { canSplitReviewer, watchReviewerLayout } from '../chat-shell/sidebar-reviewer-layout.ts'
@@ -13,6 +14,9 @@ export function createReviewerState(
   getMessages: () => ChatMessage[],
   getConversationId: () => string | null,
 ) {
+  let draftCandidates: PreviewCandidate[] = []
+  // A removed draft, still shown while the reviewer slides shut.
+  let closingDraft: PreviewCandidate | undefined
   let previewId: string | null = null
   let previewData: FilePreview | null = null
   let previewError: string | null = null
@@ -25,12 +29,19 @@ export function createReviewerState(
   let requestedView: 'split'|'full' = 'split'
   let reviewerMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
 
+  function allCandidates() {
+    return mergePreviewCandidates(previewCandidates(getMessages()), draftCandidates)
+  }
+
   function writeReviewerUrl(push: boolean) {
     if (!getConversationId()) return
     let url = new URL(window.location.href)
-    if (previewId) { url.searchParams.set('preview', previewId); url.searchParams.set('view', requestedView) }
+    // Blob URLs do not survive a reload, so a draft never gets a URL or a history entry.
+    const draft = isDraftPreviewId(previewId)
+    if (previewId && !draft) { url.searchParams.set('preview', previewId); url.searchParams.set('view', requestedView) }
     else { url.searchParams.delete('preview'); url.searchParams.delete('view') }
-    window.history[push ? 'pushState' : 'replaceState'](null, '', `${url.pathname}${url.search}${url.hash}`)
+    if (url.href === window.location.href) return
+    window.history[push && !draft ? 'pushState' : 'replaceState'](null, '', `${url.pathname}${url.search}${url.hash}`)
   }
 
   function loadPreview(id: string | null, push = false, trigger?: HTMLElement, animateOpen = false) {
@@ -40,11 +51,12 @@ export function createReviewerState(
     previewMotion?.abort(); previewMotion = null
     previewAbort?.abort(); previewAbort = null
     const firstOpen = !previewId || Boolean(trigger)
+    closingDraft = undefined
     previewId = id; previewData = null; previewError = null; previewLoading = false
     if (trigger) {
       previewTrigger = trigger
     }
-    let candidate = previewCandidates(getMessages()).find((item) => item.id === id)
+    let candidate = allCandidates().find((item) => item.id === id)
     if (id && candidate && (candidate.kind === 'xlsx' || candidate.kind === 'docx')) {
       previewAbort = new AbortController(); previewLoading = true
       let controller = previewAbort
@@ -74,7 +86,14 @@ export function createReviewerState(
     else if (!candidate) {
       const opener = previewTrigger
       previewTrigger = null
-      if (opener?.isConnected) handle.queueTask(() => opener.focus())
+      // Checked after the render: removing or sending a draft unmounts the thumb that opened it.
+      if (opener) handle.queueTask(() => {
+        const composer = '[data-chat-host] section[aria-label="Message composer"]'
+        const textarea = document.querySelector<HTMLTextAreaElement>(`${composer} textarea`)
+        // The textarea is disabled while a reply streams, and focusing it would leave focus on <body>.
+        const fallback = textarea?.disabled ? document.querySelector<HTMLElement>(`${composer} button:not([disabled])`) : textarea
+        ;(opener.isConnected ? opener : fallback)?.focus()
+      })
     }
   }
 
@@ -96,6 +115,27 @@ export function createReviewerState(
       if (controller.signal.aborted) return
       previewMotion = null
       if (!open) loadPreview(null, true)
+    })
+  }
+
+  function openReviewer(id: string, trigger?: HTMLElement) {
+    if (!allCandidates().some((item) => item.id === id)) return
+    requestedView = canSplitReviewer() ? 'split' : 'full'
+    reviewerMode = requestedView
+    loadPreview(id, true, trigger, true)
+  }
+
+  function setDraftCandidates(next: PreviewCandidate[]) {
+    if (sameDraftCandidates(draftCandidates, next)) return
+    const open = draftCandidates.find((item) => item.id === previewId)
+    draftCandidates = next
+    if (!open || next.some((item) => item.id === open.id)) { handle.update(); return }
+    closingDraft = open
+    // Send clears the strip just before it appends the message, so look for the sent copy after both.
+    queueMicrotask(() => {
+      const target = resolveVanishedDraft(previewId, open.draft?.fileId ?? null, previewCandidates(getMessages()))
+      if (target.action === 'switch') loadPreview(target.id)
+      else closeReviewer()
     })
   }
 
@@ -136,13 +176,10 @@ export function createReviewerState(
     let initialId = new URL(window.location.href).searchParams.get('preview')
     requestedView = new URL(window.location.href).searchParams.get('view') === 'full' ? 'full' : 'split'
     // SSR renders no reviewer; open it after hydration so the first client render matches.
-    if (previewCandidates(getMessages()).some((item) => item.id === initialId)) handle.queueTask(() => loadPreview(initialId))
+    if (allCandidates().some((item) => item.id === initialId)) handle.queueTask(() => loadPreview(initialId))
     let onOpenPreview = (event: Event) => {
       let detail = (event as CustomEvent<{ id?: string; trigger?: HTMLElement; pointer?: boolean }>).detail
-      if (!detail?.id || !previewCandidates(getMessages()).some((item) => item.id === detail.id)) return
-      requestedView = canSplitReviewer() ? 'split' : 'full'
-      reviewerMode = requestedView
-      loadPreview(detail.id, true, detail.trigger, true)
+      if (detail?.id) openReviewer(detail.id, detail.trigger)
     }
     let onPopState = () => { requestedView = new URL(window.location.href).searchParams.get('view') === 'full' ? 'full' : 'split'; loadPreview(new URL(window.location.href).searchParams.get('preview')) }
     let onResize = () => {
@@ -163,18 +200,21 @@ export function createReviewerState(
       trackMotion?.abort(); trackMotion = null
       previewAbort?.abort(); previewAbort = null
       previewTrigger = null
+      draftCandidates = []
+      closingDraft = undefined
       previewId = null; previewData = null; previewError = null; previewLoading = false
       reviewerMode = 'none'
     },
     get props() {
-      const reviewerCandidates = previewCandidates(getMessages())
+      const reviewerCandidates = allCandidates()
       return {
         reviewerMode, reviewerMobile, reviewerCandidates,
-        reviewerCandidate: reviewerCandidates.find(item => item.id === previewId),
+        reviewerCandidate: reviewerCandidates.find(item => item.id === previewId) ?? closingDraft,
         reviewerData: previewData, reviewerError: previewError, reviewerLoading: previewLoading,
         onReviewerMode: setReviewerMode,
         onReviewerSwitch: (id: string) => loadPreview(id, true),
         onReviewerClose: closeReviewer,
+        onDraftPreviews: setDraftCandidates, onDraftPreviewOpen: openReviewer,
       }
     },
   }
