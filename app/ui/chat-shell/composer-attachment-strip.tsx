@@ -28,7 +28,7 @@ export type ComposerAttachmentStripProps = {
   progressOf: (localId: string) => AttachmentProgress
   bindTick: (tick: (() => void) | null) => void
   onRemove: (localId: string) => void
-  onPreview: (localId: string) => void
+  onPreview: (localId: string, trigger: HTMLElement) => void
 }
 
 function thumbLabel(row: ComposerAttachment): string {
@@ -74,7 +74,7 @@ export function ComposerAttachmentStrip(handle: Handle<ComposerAttachmentStripPr
                 aria-label={`Preview ${row.filename}`}
                 mix={[
                   composerThumbOpenStyle,
-                  on('click', () => handle.props.onPreview(row.localId)),
+                  on('click', (event) => handle.props.onPreview(row.localId, event.currentTarget)),
                 ]}
               >
                 {row.image && row.previewUrl ? (

@@ -10,17 +10,13 @@ import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
 import { newChatLocalId } from '../utils/chat-stream-client.ts'
 import {
   asAttachmentStatus,
-  attachmentKind,
   isActiveAttachmentStatus,
   isImageAttachment,
   isUnpersistedUpload,
-  previewStateForRow,
   previewUrlForFile,
   revokePreviewUrl,
   canSendTurn,
   sentAttachmentsFrom,
-  type AttachmentPreview,
-  type AttachmentPreviewState,
   type ComposerAttachment,
   type SentAttachment,
 } from '../utils/composer-attachments.ts'
@@ -28,6 +24,8 @@ import {
   postAddKnowledgeFileJson,
   postCreateKnowledgeJson,
 } from '../utils/composer-knowledge-client.ts'
+import { draftPreviewCandidates } from '../utils/draft-preview.ts'
+import type { PreviewCandidate } from '../utils/file-preview-types.ts'
 import { ACCEPTED_UPLOAD_ACCEPT, formatFileError, validateClientUpload } from '../utils/file-errors.ts'
 import {
   deleteLibraryFile,
@@ -42,6 +40,7 @@ import { createProgressThrottle, overallAttachmentProgress } from '../utils/uplo
 import { compressImageForUpload } from '../utils/image-compress.ts'
 import { ComposerInput } from './chat-shell/composer-input.tsx'
 import { ComposerAttachmentPreview } from './chat-shell/composer-attachment-preview.tsx'
+import { createComposerPreviewState } from './chat-shell/composer-preview-state.ts'
 import { ComposerAttachmentStrip } from './chat-shell/composer-attachment-strip.tsx'
 import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 import {
@@ -57,6 +56,8 @@ export type ChatShellComposerProps = {
   onSend: (query: string, sent: SentAttachment[]) => void
   onScopeReady: (knowledgeId: string, knowledgeName: string) => void
   onSpjDraftOpen: (draft: SpjDraftSerializable, opener: HTMLButtonElement) => void
+  onDraftPreviews?: (list: PreviewCandidate[]) => void
+  onDraftPreviewOpen?: (id: string, trigger: HTMLElement) => void
 }
 export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
   let draft = ''
@@ -67,9 +68,8 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
   let abortUploadByLocalId = new Map<string, () => void>()
   let stripTick: (() => void) | null = null
   let addedFileIds = new Set<string>()
-  // Click-to-preview: which row is open, its (possibly lazy) blob URL, and who opened it.
-  let previewState: AttachmentPreviewState | null = null
-  let previewOpener: HTMLElement | null = null
+  let { openPreview, closePreview, previewView, isPreviewing } = createComposerPreviewState(
+    handle, (localId) => attachments.find((item) => item.localId === localId))
   let sessionKnowledgeId: string | null = handle.props.knowledgeId
   let sessionKnowledgeName: string | null = handle.props.knowledgeName
   let uploadNotice: { tone: 'error'; text: string } | null = null
@@ -116,38 +116,18 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
     attachments = []
     progressById = new Map()
     uploadNotice = null
+    syncDraftPreviews()
   }
-  function openPreview(localId: string) {
-    let row = attachments.find((item) => item.localId === localId)
-    if (!row) return
-    let next = previewStateForRow(row)
-    if (!next) return
-    previewOpener =
-      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null
-    previewState = next
-    handle.update()
-    // Show synchronously in this click turn — a queued show loses the
-    // popover="auto" light-dismiss race against the opening strip click.
-    document.getElementById('composer-attachment-preview')?.showPopover()
-    handle.queueTask(() => {
-      let closeBtn = document.querySelector('#composer-attachment-preview [data-preview-close]')
-      if (closeBtn instanceof HTMLElement) closeBtn.focus()
-    })
+  function syncDraftPreviews() {
+    handle.props.onDraftPreviews?.(draftPreviewCandidates(attachments))
   }
-  function closePreview() {
-    let state = previewState
-    if (!state) return
-    previewState = null
-    if (state.owned) revokePreviewUrl(state.url)
-    handle.update()
-    let opener = previewOpener
-    previewOpener = null
-    if (opener && typeof document !== 'undefined' && opener.isConnected) {
-      handle.queueTask(() => opener.focus())
-    }
+  function previewDraft(localId: string, trigger: HTMLElement) {
+    let draftImage = draftPreviewCandidates(attachments.filter((row) => row.localId === localId))[0]
+    if (draftImage && handle.props.onDraftPreviewOpen) handle.props.onDraftPreviewOpen(draftImage.id, trigger)
+    else openPreview(localId)
   }
   function removeDraftAttachment(localId: string) {
-    if (previewState?.localId === localId) closePreview()
+    if (isPreviewing(localId)) closePreview()
     let row = attachments.find((item) => item.localId === localId)
     if (!row) return
     abortUploadByLocalId.get(localId)?.()
@@ -156,6 +136,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
     let abortOnly = isUnpersistedUpload(row)
     dropLocalRow(localId)
     handle.update()
+    syncDraftPreviews()
     if (abortOnly || !fileId) return
     addedFileIds.delete(fileId)
     void deleteLibraryFile(fileId)
@@ -323,6 +304,8 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
       error: null,
     })
     handle.update()
+    // Send matches the open draft to its sent copy by the file id set above.
+    syncDraftPreviews()
     // Start polling this file now instead of waiting for the whole batch.
     startPoll()
   }
@@ -353,6 +336,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
       ]
       if (!rejection) queued.push({ file, localId })
     }
+    syncDraftPreviews()
     // Mount strip before XHR ticks so progress hits stripTick, not this textarea.
     await handle.update()
 
@@ -397,20 +381,6 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
 
     let uploading = attachments.some((row) => row.status === 'uploading')
     let attachPending = attachments.some((row) => isActiveAttachmentStatus(row.status))
-
-    // Preview view derives from the live row so status changes reflect while open.
-    let ps = previewState
-    let previewRow = ps ? attachments.find((item) => item.localId === ps.localId) : null
-    let previewView: AttachmentPreview | null =
-      ps && previewRow
-        ? {
-            filename: previewRow.filename,
-            kind: attachmentKind(previewRow),
-            url: ps.url,
-            status: previewRow.status,
-            error: previewRow.error,
-          }
-        : null
 
     return (
       <section mix={composerSectionStyle} aria-label="Message composer">
@@ -483,7 +453,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
               progressOf={progressOf}
               bindTick={bindStripTick}
               onRemove={removeDraftAttachment}
-              onPreview={openPreview}
+              onPreview={previewDraft}
             />
           ) : null}
         />
@@ -493,7 +463,7 @@ export function ChatShellComposer(handle: Handle<ChatShellComposerProps>) {
         {spjDraftNotice ? (
           <Alert tone="error" title={spjDraftNotice.text} />
         ) : null}
-        <ComposerAttachmentPreview preview={previewView} onClose={closePreview} />
+        <ComposerAttachmentPreview preview={previewView()} onClose={closePreview} />
       </section>
     )
   }

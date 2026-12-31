@@ -93,9 +93,9 @@ function ReviewerPane(handle: Handle<PaneProps>) {
     const sheet = data?.kind === 'xlsx' ? data.sheets[sheetIndex] : undefined
     if (sheet && sheet !== activeSheet) { activeSheet = sheet; selected = firstVisible(sheet) }
     const pdf = candidate.kind === 'pdf' && !error
-    const src = candidate.outputId
+    const src = candidate.src ?? (candidate.outputId
       ? routes.spjOutput.file.href({ outputId: candidate.outputId, kind: 'pdf' }) + '?inline=1'
-      : routes.files.content.href({ fileId: candidate.id })
+      : routes.files.content.href({ fileId: candidate.id }))
     return <div data-reviewer-pane={candidate.kind} data-reviewer-outgoing={outgoing ? '' : undefined}
       data-reviewer-incoming={incoming ? '' : undefined}
       inert={outgoing || switching} aria-hidden={outgoing || undefined}

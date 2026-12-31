@@ -57,6 +57,7 @@ export function renderChatShellThread({
   homeGreeting,
   reviewerWidth, reviewerMode = 'none', reviewerCandidate, reviewerCandidates = [], reviewerData = null, reviewerError = null, reviewerLoading = false,
   onReviewerMode = () => {}, onReviewerSwitch = () => {}, onReviewerClose = () => {}, reviewerMobile = false,
+  onDraftPreviews, onDraftPreviewOpen,
 }: {
   authenticated: boolean
   messages: ChatMessage[]
@@ -94,6 +95,8 @@ export function renderChatShellThread({
   onReviewerSwitch?: (id:string)=>void
   onReviewerClose?: (animate?:boolean)=>void
   reviewerMobile?: boolean
+  onDraftPreviews?: (list: PreviewCandidate[]) => void
+  onDraftPreviewOpen?: (id: string, trigger: HTMLElement) => void
 }) {
   let inChatMode =
     authenticated &&
@@ -112,6 +115,8 @@ export function renderChatShellThread({
       onSend={sendQuery}
       onScopeReady={onScopeReady}
       onSpjDraftOpen={onSpjDraftOpen}
+      onDraftPreviews={onDraftPreviews}
+      onDraftPreviewOpen={onDraftPreviewOpen}
     />
   )
 
