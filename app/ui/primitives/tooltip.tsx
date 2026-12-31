@@ -9,6 +9,7 @@ export function Tooltip(handle: Handle<{ id: string; label: string; description:
   let motion: AbortController | undefined
   let hovered = false
   let focused = false
+  let tabbing = false
 
   function hide() {
     clearTimeout(timer)
@@ -39,12 +40,15 @@ export function Tooltip(handle: Handle<{ id: string; label: string; description:
     let triggerMix = [ref<HTMLElement>((node, signal) => {
           trigger = node
           node.ownerDocument.addEventListener('keydown', event => {
+            tabbing = event.key === 'Tab'
             if (event.key === 'Escape') hide()
-          }, { signal })
+          }, { signal, capture: true })
+          node.ownerDocument.addEventListener('pointerdown', () => { tabbing = false }, { signal, capture: true })
           signal.addEventListener('abort', hide, { once: true })
-        }), on<HTMLElement, 'focus'>('focus', () => { focused = true; show() }),
+        }), // Not `:focus-visible`: browsers can match it on scripted focus too, such as a drawer opening.
+        on<HTMLElement, 'focus'>('focus', () => { if (tabbing) { focused = true; show() } }),
         on<HTMLElement, 'blur'>('blur', () => { focused = false; leave() }),
-        on<HTMLElement, 'pointerenter'>('pointerenter', event => { if (event.pointerType === 'mouse') { hovered = true; show() } }),
+        on<HTMLElement, 'pointerenter'>('pointerenter', event => { if (event.pointerType === 'mouse' && window.matchMedia('(hover: hover) and (pointer: fine)').matches) { hovered = true; show() } }),
         on<HTMLElement, 'pointerleave'>('pointerleave', () => { hovered = false; leave() })]
     return <>
       {href

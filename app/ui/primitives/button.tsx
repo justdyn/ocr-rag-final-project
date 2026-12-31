@@ -67,12 +67,14 @@ export function IconLink(handle: Handle<{
   label: string
   icon: RemixNode
   variant?: 'outline' | 'ghost'
+  'data-glass'?: 'true'
   onClick?: (event: MouseEvent) => void
+  mix?: MixInput<HTMLAnchorElement>
 }>) {
   return () => {
-    const { href, label, icon, variant = 'outline', onClick } = handle.props
-    return <a href={href} aria-label={label} title={label}
+    const { href, label, icon, variant = 'outline', onClick, mix } = handle.props
+    return <a href={href} aria-label={label} title={label} data-glass={handle.props['data-glass']}
       className={`inline-grid size-9 shrink-0 place-items-center rounded-oai-full ${variants[variant]} ${focusRing}`}
-      mix={onClick ? on<HTMLAnchorElement, 'click'>('click', onClick) : undefined}>{icon}</a>
+      mix={[mix, onClick ? on<HTMLAnchorElement, 'click'>('click', onClick) : undefined]}>{icon}</a>
   }
 }

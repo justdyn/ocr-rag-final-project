@@ -148,6 +148,23 @@ export const sidebarHeaderActionsStyle = css({
     flexDirection: 'column',
     gap: '4px',
   },
+  // Looks like Search beside it: 32px of fill inside a 44px target.
+  [`@media (max-width: ${NAV_DRAWER_MAX_PX}px)`]: {
+    '& > [aria-label="Close sidebar"]': {
+      width: '44px',
+      height: '44px',
+      padding: '6px',
+      backgroundClip: 'content-box',
+      outlineOffset: '-4px',
+      // The button's rounded-oai-md! utility outranks this layer, so change the value it reads: 8px inside the padding.
+      '--radius-oai-md': '14px',
+      position: 'relative',
+      // Rounded corners take no taps; this square does.
+      '&::after': { content: '""', position: 'absolute', inset: 0 },
+      // Icon sizes itself in a later layer.
+      '& > svg': { width: '20px !important', height: '20px !important' },
+    },
+  },
 })
 
 export const iconButtonStyle = css({

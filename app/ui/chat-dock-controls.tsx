@@ -12,6 +12,7 @@ import {
 } from './styles/chat-shell/main-styles.ts'
 import { Icon } from './icons.tsx'
 import { IconButton } from './primitives/button.tsx'
+import { pressFeedback } from '../utils/motion.ts'
 
 export interface ChatDockControlsProps {
   showScrollFab: boolean
@@ -38,11 +39,15 @@ export function ChatDockControls(handle: Handle<ChatDockControlsProps>) {
     return (
       <div mix={dockControlsStyle} data-empty={empty ? 'true' : 'false'}>
         <IconButton
-          icon={<Icon name="ArrowDown" size={18} />}
-          variant="outline"
-          className="chat-scroll-glass"
+          icon={<>
+            <span aria-hidden="true" data-glass-surface="" className="oai-glass" />
+            <Icon name="ArrowDown" size={18} />
+          </>}
+          variant="ghost"
+          data-glass="true"
           mix={[
             scrollFabStyle,
+            pressFeedback(),
             ref((node) => {
               onScrollFabRef(node as HTMLElement | null)
             }),
