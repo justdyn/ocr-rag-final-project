@@ -15,7 +15,13 @@ _AMOUNT = (
 _TOTAL_LINE = re.compile(r"^(total|jumlah|grand total)\b", re.IGNORECASE)
 # Payment/total/tax footer words. "kartu" is left out on purpose: "Kartu nama" is a common item.
 _FOOTER_WORDS = ("subtotal", "total", "jumlah", "bayar", "tunai", "kembali", "kembalian", "diskon", "potongan",
-                 "pajak", "ppn", "cash", "tax", "debit", "dp", "sisa")
+                 "pajak", "ppn", "cash", "tax", "debit", "dp", "sisa", "change")
+# "Item(s) : 1 Qty(s) : 7" receipt summaries, including OCR garbles like "ttem(s)" and "Qly(s)".
+_SUMMARY_LINE = re.compile(r"(?i)^\W*[il1t]?[il1t]tems?\s*\(s\)|^\W*items?\s*[:.]\s*\d|\bq[tl1]y\s*\(s\)")
+# Region words before a bare 5-digit postal code: "Jakarta Selatan 12930" is an address, not a price.
+_REGION_WORD = re.compile(r"(?i)\b(?:jakart\w*|selatan|utara|barat|timur|pusat|tengah|kota|kab(?:upaten)?|"
+                          r"kec(?:amatan)?|kel(?:urahan)?|desa|prov(?:insi)?|indonesia|kode\s*pos)\b")
+_POSTAL_CODE = re.compile(r"\d{5}")
 _OCR_SWAP = str.maketrans("0158i", "olsbl")  # 0/o, 1/l/i, 5/s, 8/b as Tesseract confuses them
 # Size/modifier lines continue the item above; their numbers are never qty or price.
 _CONTINUATION = re.compile(
@@ -26,21 +32,79 @@ _CONTINUATION = re.compile(
 )
 
 
+_FUZZY_CONTINUATION = ("ukuran", "warna", "catatan")
+
+
+def _within_one(a: str, b: str) -> bool:
+    """Edit distance <= 1 (one OCR-misread, extra or dropped letter)."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) <= 1
+    short, long_ = sorted((a, b), key=len)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
 def _is_footer(line: str) -> bool:
-    """First word is a footer word, allowing OCR digit swaps and, for 5+ letter words, one misread first letter."""
+    """First word is a footer word, allowing OCR digit swaps and, for 5+ letter words, edit distance 1."""
     words = re.findall(r"[^\W_]+", line.lower())[:2]
     if not words:
         return False
     head = words[1] if words[0] in ("sub", "grand") and len(words) > 1 else words[0]
     head = head.translate(_OCR_SWAP)
     for word in (w.translate(_OCR_SWAP) for w in _FOOTER_WORDS):
-        if head == word or (len(word) >= 5 and len(head) == len(word) and head[1:] == word[1:]):
+        if head == word or (len(word) >= 5 and _within_one(head, word)):
             return True
     return False
 
 
-_QTY_X_PRICE = re.compile(r"^(\D*?)\s*(\d+)\s*[xX×]\s*" + _AMOUNT, re.IGNORECASE)
+def _is_continuation(line: str) -> bool:
+    if _CONTINUATION.search(line):
+        return True
+    words = re.findall(r"[^\W\d_]+", line.lower())[:1]
+    return bool(words) and any(_within_one(words[0], word) for word in _FUZZY_CONTINUATION)
+
+
+def _price_ok(raw: str) -> bool:
+    """Phone, NPWP, NIK and invoice numbers are long plain digit runs, never prices."""
+    digits = raw.split(",")[0]
+    if digits.isdigit() and ((digits.startswith("0") and len(digits) >= 8) or len(digits) >= 10):
+        return False
+    return _parse_idr_amount(raw) <= 1_000_000_000
+
+
+_UNIT = r"(?:pcs|pc|bh|buah|lbr|lembar|rim|pak|pack|box|set|unit|roll|btl|botol|kg|ltr)\.?"
+_STRONG_SEPS = ("x", "×", "*", "xx", "x'", "'x", "><")  # lowercased: xX, Xx, XX are OCR garbles of x
+_SEP = r"(xx|x'|'x|><|[x×*]|[^\W\d_]|[%+])"  # strong first; any other letter, % or + is weak
+# <desc> <qty> [unit] [sep] <price> [<printed total>], anchored at the end so desc may hold A4, 664 or a size.
+_QTY_PRICE = re.compile(
+    r"^(.*?)\s(\d{1,3})(?!\d)\s*(?:" + _UNIT + r")?\s*" + _SEP + r"?\s*" + _AMOUNT
+    + r"(?:\s+" + _AMOUNT + r")?\s*$",
+    re.IGNORECASE,
+)
+_DANGLING_QTY = re.compile(r"\s[1-9]\d{0,2}\s*(?:" + _UNIT + r"\s*" + _SEP + r"?|" + _SEP + r")$", re.IGNORECASE)
 _ANY_AMOUNT = re.compile(_AMOUNT)
+
+
+def _qty_price(line: str) -> tuple[str, int, int, float] | None:
+    """(desc, qty, unit_price, confidence) when the line ends in qty × price; the printed total only confirms."""
+    match = _QTY_PRICE.match(line)
+    if not match:
+        return None
+    desc, qty_raw, sep, price_raw, total_raw = match.groups()
+    if not _price_ok(price_raw):
+        return None
+    qty, price = int(qty_raw), _parse_idr_amount(price_raw)
+    strong = sep is not None and sep.lower() in _STRONG_SEPS
+    if qty == 0:
+        return None
+    if total_raw is not None:
+        if qty * price == _parse_idr_amount(total_raw):
+            return desc, qty, price, 0.9
+        return (desc, qty, price, 0.4) if strong else None  # weak or missing separator needs a matching total
+    if not strong:
+        return None
+    return desc, qty, price, 0.4 if qty >= 100 else 0.8
 
 
 def _parse_idr_amount(raw: str) -> int:
@@ -53,10 +117,6 @@ def _parse_idr_amount(raw: str) -> int:
         cents = int(whole_digits) * 100 + int(frac)
         return (cents + 50) // 100
     return int(s.replace(".", ""))
-
-
-def _line_confidence(qty_x_price: bool) -> float:
-    return 0.8 if qty_x_price else 0.6
 
 
 _MONTHS = ("januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus",
@@ -104,12 +164,23 @@ def extract_receipt_date(text: str) -> str | None:
     return next((value for _, value in sorted(candidates, key=lambda c: c[0]) if value), None)
 
 
-def extract_vendor(text: str) -> str | None:
-    """Shop name from the receipt header: first of the top lines starting with a shop keyword.
+# Document titles and greetings head receipts too, but they are not the shop.
+_NOT_VENDOR = re.compile(r"(?i)\b(?:kwitansi|kuitansi|nota|faktur|struk|invoice|receipt|bukti|terima\s*kasih|"
+                         r"selamat|surat|spby|pembayaran|pembelian)\b")
 
-    shortcut: keyword-prefixed names only (Toko/UD/CV/PT...); brand-only headers return None."""
-    for line in [l.strip() for l in text.splitlines() if l.strip()][:6]:
+
+def extract_vendor(text: str) -> str | None:
+    """Shop name from the receipt header: a top line starting with a shop keyword, else the first
+    mostly-letter top-3 line with no amount, label or date ("RAJAWALI DIGITAL", "MR.D.I.Y")."""
+    top = [l.strip() for l in text.splitlines() if l.strip()]
+    for line in top[:6]:
         if _VENDOR_PREFIX.match(line) and not _ANY_AMOUNT.fullmatch(line):
+            return re.sub(r"\s+", " ", line)
+    for line in top[:3]:
+        letters = len(re.findall(r"[^\W\d_]", line))
+        if (letters >= 3 and letters >= 0.6 * len(line.replace(" ", "")) and not _ANY_AMOUNT.search(line)
+                and not _META_LABEL.match(line) and not _PARTIAL_DATE.search(line) and not _DATE_WORDS.search(line)
+                and not _NOT_VENDOR.search(line) and ":" not in line):
             return re.sub(r"\s+", " ", line)
     return None
 
@@ -125,30 +196,29 @@ def extract_fields(
     lines: list[dict[str, Any]] = []
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
-        if not stripped or _TOTAL_LINE.match(stripped) or _is_footer(stripped):
+        if not stripped or _TOTAL_LINE.match(stripped) or _is_footer(stripped) or _SUMMARY_LINE.search(stripped):
             continue  # totals, payment and change lines are never line items
-        if _CONTINUATION.search(stripped):
+        if _is_continuation(stripped):
             if lines:
                 lines[-1]["desc"] += " " + stripped
             continue
         if _META_LABEL.match(stripped) or _PARTIAL_DATE.search(stripped) or _DATE_NUMERIC.search(stripped) \
                 or _DATE_ISO.search(stripped):
             continue  # a day or year beside a date is never a price
-        qty = 1
-        qty_x_price = False
-        match = _QTY_X_PRICE.match(stripped)
-        if match:
-            desc, qty_raw, price_raw = match.groups()
-            qty, unit_price = int(qty_raw), _parse_idr_amount(price_raw)
-            qty_x_price = True
+        parsed = _qty_price(stripped)
+        if parsed:
+            desc, qty, unit_price, confidence = parsed
+            desc = desc.strip(" \t:-–—") or stripped
         else:
-            matches = list(_ANY_AMOUNT.finditer(stripped))
+            matches = [m for m in _ANY_AMOUNT.finditer(stripped) if _price_ok(m.group(1))]
             if not matches:
-                continue  # no money on this line — not a line item
+                continue  # no money (or only phone/ID numbers) on this line — not a line item
+            if len(matches) == 1 and _POSTAL_CODE.fullmatch(matches[0].group(1)) and _REGION_WORD.search(stripped):
+                continue
             last = matches[-1]
-            unit_price = _parse_idr_amount(last.group(1))
-            desc = re.sub(r"(?i)\s*Rp\s*$", "", stripped[: last.start()])
-        desc = desc.strip(" \t:-–—") or stripped
+            qty, unit_price = 1, _parse_idr_amount(last.group(1))
+            desc = re.sub(r"(?i)\s*Rp\s*$", "", stripped[: last.start()]).strip(" \t:-–—") or stripped
+            confidence = 0.4 if _DANGLING_QTY.search(desc) else 0.6  # "TINTA 2 k": the qty was left unread
         if not re.search(r"[^\W\d_]{2,}", desc):
             continue  # an item needs a worded description, not "__7" or "(>="
         lines.append(
@@ -158,7 +228,7 @@ def extract_fields(
                 "unit_price": unit_price,
                 "line_total": qty * unit_price,  # arithmetic is code, not model text
                 "chunk_id": None,  # no chunk mapping this slice
-                "confidence": _line_confidence(qty_x_price),
+                "confidence": confidence,
             }
         )
 
@@ -265,5 +335,5 @@ def spby_header_line(text: str) -> dict[str, Any] | None:
         "unit_price": amount,
         "line_total": qty * amount,
         "chunk_id": None,
-        "confidence": _line_confidence(False),
+        "confidence": 0.6,
     }

@@ -245,3 +245,29 @@ def test_full_receipt_with_payment_footer_totals_only_its_items():
     fields = _extract(text)
     assert [(l["desc"], l["line_total"]) for l in fields["lines"]] == [("SPANDUK Ukuran 1,8 x 1 m", 120000), ("TINTA", 30000)]
     assert compute_document_total(fields) == 150000
+
+
+QTY_PRICE_CASES = [
+    ("SPANDUK 1 xX 120.000", ("SPANDUK", 1, 120000, 120000, 0.8)),
+    ("TINTA 2 xX 15.000", ("TINTA", 2, 15000, 30000, 0.8)),
+    ("TINTA 2 X15.000", ("TINTA", 2, 15000, 30000, 0.8)),
+    ("TINTA 2 * 15.000 30.000", ("TINTA", 2, 15000, 30000, 0.9)),
+    ("TINTA 2 >< 15.000", ("TINTA", 2, 15000, 30000, 0.8)),
+    ("TINTA 2 k 15.000 30.000", ("TINTA", 2, 15000, 30000, 0.9)),
+    ("TINTA 2 k 15.000", ("TINTA 2 k", 1, 15000, 15000, 0.4)),
+    ("TINTA 2 x 15.000 20.000", ("TINTA", 2, 15000, 30000, 0.4)),
+    ("Kertas A4 2 x 45.000", ("Kertas A4", 2, 45000, 90000, 0.8)),
+    ("Tinta 664 3 x 25.000", ("Tinta 664", 3, 25000, 75000, 0.8)),
+    ("STIKER 60 x 90 cm 2 x 5.000", ("STIKER 60 x 90 cm", 2, 5000, 10000, 0.8)),
+    ("PULPEN 2 Pcs x 3.000", ("PULPEN", 2, 3000, 6000, 0.8)),
+    ("PULPEN 2 pcs 3.000 6.000", ("PULPEN", 2, 3000, 6000, 0.9)),
+    ("Tinta 664 x 25.000", ("Tinta", 664, 25000, 16600000, 0.4)),
+    ("Diskon 10 % 5.000", None),
+]
+
+
+def test_qty_x_price_handles_ocr_separators_units_and_printed_totals():
+    for text, expected in QTY_PRICE_CASES:
+        lines = _extract(text)["lines"]
+        got = [(l["desc"], l["qty"], l["unit_price"], l["line_total"], l["confidence"]) for l in lines]
+        assert got == ([expected] if expected else []), text

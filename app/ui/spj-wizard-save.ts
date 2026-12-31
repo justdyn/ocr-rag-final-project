@@ -3,6 +3,7 @@ import type { ChatMessage, SpjOutput } from '../utils/chat-types.ts'
 import { canAssignPhotoRole, matchPhotoRoles, photoGroupsForStores, type SpjEvidence, type SpjPhotoGroup } from '../utils/spj-photo-roles.ts'
 import { spjDetailsFromFields, spjSuggestedSlotsFromFields, type SpjDetails } from './spj-package-fields.tsx'
 import type { SpjDraftSerializable } from './spj-review-panel.tsx'
+import { withoutOutOfRange } from './spj-wizard-stores.ts'
 
 // The backend's locked-draft 409 is English; other 409s from the same route already read in Indonesian.
 const confirmedDraft = 'Draft sudah dikonfirmasi dan dikunci. Unduh hasilnya dari percakapan; perubahan tidak bisa disimpan lagi.'
@@ -69,7 +70,7 @@ export function wizardStateFromDraft(draft: SpjDraftSerializable) {
   const details = [spjDetailsFromFields(draft.fields), ...((draft.fields.additional_spby ?? []) as SpjDetails[])]
   const stored = draft.fields.lines ?? []
   const lines = [...stored.filter((line) => line.source !== 'manual').map((line, ocr_index) => ({ ...line, ocr_index })),
-    ...stored.filter((line) => line.source === 'manual')]
+    ...stored.filter((line) => line.source === 'manual')].map(withoutOutOfRange)
   const evidence = (draft.fields.evidence ?? []) as SpjEvidence[]
   const selected = (draft.fields.evidence_ids ?? evidence.map((file) => file.id)) as string[]
   const roles = { ...((draft.fields.evidence_roles ?? {}) as Record<string, string>) }
@@ -86,5 +87,7 @@ export function wizardStateFromDraft(draft: SpjDraftSerializable) {
     }
   }), roles)
   const notes = { ...((draft.fields.evidence_notes ?? {}) as Record<string, string>) }
-  return { details, suggestedSlots: spjSuggestedSlotsFromFields(draft.fields), lines, evidence, selected, roles, groups, notes }
+  const lineProposals = draft.fields.line_proposals ?? []
+  return { details, suggestedSlots: spjSuggestedSlotsFromFields(draft.fields), lines, evidence, selected, roles, groups, notes,
+    lineProposals }
 }

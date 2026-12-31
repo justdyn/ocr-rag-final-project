@@ -21,6 +21,7 @@ export function reveal(node: HTMLElement, duration: 'menu' | 'tooltip' | 'dialog
   void motion.then(clear, () => {})
 }
 
+/** Places the panel and returns its corner nearest the anchor, for `transform-origin`. */
 export function placeOverlay(anchor: HTMLElement, panel: HTMLElement, side: 'above' | 'below' | 'end' | 'end-bottom') {
   let target = anchor.getBoundingClientRect()
   let { width, height } = panel.getBoundingClientRect()
@@ -36,6 +37,11 @@ export function placeOverlay(anchor: HTMLElement, panel: HTMLElement, side: 'abo
   let prefersAbove = side === 'above' ? above >= height || above >= below : below < height && above > below
   let left = end ? (prefersLeft ? target.left - width - gap : target.right + gap) : (rtl ? target.right - width : target.left)
   let top = side === 'end-bottom' ? target.bottom - height : end ? target.top : prefersAbove ? target.top - height - gap : target.bottom + gap
-  panel.style.left = `${Math.max(gap, Math.min(left, view.innerWidth - width - gap))}px`
-  panel.style.top = `${Math.max(gap, Math.min(top, view.innerHeight - height - gap))}px`
+  left = Math.max(gap, Math.min(left, view.innerWidth - width - gap))
+  top = Math.max(gap, Math.min(top, view.innerHeight - height - gap))
+  panel.style.left = `${left}px`
+  panel.style.top = `${top}px`
+  let nearTop = Math.abs(target.top - top) <= Math.abs(target.bottom - top - height)
+  let nearLeft = Math.abs(target.left - left) <= Math.abs(target.right - left - width)
+  return `${nearTop ? 'top' : 'bottom'} ${nearLeft ? 'left' : 'right'}`
 }

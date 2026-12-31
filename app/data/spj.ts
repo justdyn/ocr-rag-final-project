@@ -87,6 +87,14 @@ export async function suggestSpjRevision(accessToken: string, draftId: string, b
   return response.json()
 }
 
+export async function reextractSpjDraft(accessToken: string, draftId: string, body: unknown): Promise<SpjDraftRecord> {
+  let response = await backendFetch(`/api/spj/drafts/${encodeURIComponent(draftId)}/reextract`, {
+    method: 'POST', accessToken, body,
+  })
+  await throwIfNotOk(response)
+  return (await response.json()) as SpjDraftRecord
+}
+
 export async function patchSpjDraft(
   accessToken: string,
   draftId: string,

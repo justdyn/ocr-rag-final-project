@@ -101,17 +101,22 @@ class OpenAICompatibleProvider:
         self,
         *,
         messages: list[dict[str, Any]],
+        response_format: dict[str, Any] | None = None,
     ) -> str:
         self.require_configured()
         url = f"{self.base_url}/chat/completions"
         timeout = httpx.Timeout(self.timeout, connect=30.0)
+        body = self._payload(messages, stream=False)
 
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
                 url,
                 headers=self._headers(),
-                json=self._payload(messages, stream=False),
+                json={**body, "response_format": response_format} if response_format else body,
             )
+            if response_format and response.status_code == 400:
+                # Some OpenAI-compatible endpoints reject response_format; ask once more without it.
+                response = await client.post(url, headers=self._headers(), json=body)
             if response.status_code >= 400:
                 raise LLMProviderError(
                     f"LLM upstream request failed (HTTP {response.status_code}).",

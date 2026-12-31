@@ -72,3 +72,50 @@ def test_compare_cer_counts_hand_calculated_changes():
     compared = compare_cer(rows)
     assert compared["ind"] == {"improved": 1, "worsened": 1, "unchanged": 0}
     assert compared["eng+ind"] == {"improved": 1, "worsened": 0, "unchanged": 1}
+
+
+def _labelled_corpus(tmp_path: Path, labels: int, drafts: int = 0) -> Path:
+    corpus = tmp_path / "collections"
+    (corpus / "nota").mkdir(parents=True)
+    for index in range(labels + drafts):
+        image = corpus / "nota" / f"n{index:02d}.png"
+        Image.new("RGB", (4, 4), "white").save(image)
+        suffix = ".gt.txt" if index < labels else ".draft.txt"
+        (image.parent / f"{image.name}{suffix}").write_text("TOTAL 45.500", encoding="utf-8")
+    return corpus
+
+
+def test_ablation_refuses_below_ten_verified_labels(tmp_path, monkeypatch, capsys):
+    corpus = _labelled_corpus(tmp_path, labels=9, drafts=5)
+    monkeypatch.setattr(eval_ocr, "ocr_image", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("ran OCR")))
+    monkeypatch.setattr(sys, "argv", ["eval_ocr", "--data-dir", str(corpus), "--output-dir", str(tmp_path / "out"),
+                                      "--variant", "baseline", "kf03", "kf03_kf12"])
+    assert eval_ocr.main() == 2
+    assert "baru ada 9" in capsys.readouterr().out
+    assert not (tmp_path / "out").exists()
+
+
+def test_ablation_writes_metrics_only_table(tmp_path, monkeypatch):
+    corpus = _labelled_corpus(tmp_path, labels=10)
+    seen = []
+
+    class Result:
+        def __init__(self, text):
+            self.text = text
+
+    def fake_ocr(_image, **variant):
+        seen.append(variant)
+        return Result("TOTAL 45.500" if variant["orientation"] else "T0TAL 45.5OO")
+
+    monkeypatch.setattr(eval_ocr, "ocr_image", fake_ocr)
+    monkeypatch.setattr(eval_ocr, "_metadata", lambda: dict.fromkeys(
+        ("date", "tesseract", "languages", "commit", "working_tree"), "x"))
+    monkeypatch.setattr(sys, "argv", ["eval_ocr", "--data-dir", str(corpus), "--output-dir", str(tmp_path / "out"),
+                                      "--variant", "baseline", "kf03", "kf03_kf12"])
+    assert eval_ocr.main() == 0
+    report = (tmp_path / "out" / "hasil-ocr-ablation.md").read_text(encoding="utf-8")
+    assert "| baseline | 10 | 25.00 | 100.00 |" in report
+    assert "| kf03 | 10 | 0.00 | 0.00 |" in report and "| kf03_kf12 | 10 | 0.00 | 0.00 |" in report
+    assert "45.500" not in report  # label text never reaches public docs/
+    assert seen[0] == {"lang": "eng", "orientation": False, "preprocess": False}
+    assert seen[-1] == {"lang": None, "orientation": True, "preprocess": True}

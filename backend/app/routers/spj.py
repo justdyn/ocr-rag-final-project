@@ -26,6 +26,7 @@ from app.models.spj_draft import SpjDraft
 from app.core.config import get_settings
 from app.services.spj_revision import RevisionPrompt, propose_revision
 from app.services.spj_slot_suggestions import suggest_draft_slots
+from app.services.spj_llm_lines import receipt_files, suggest_draft_lines
 from app.services.spj_lines import edit_package_lines
 from app.services.spj_evidence import apply_package_edits, evidence_metadata, retain_suggested_slots
 from app.services.spj_package import (
@@ -165,6 +166,9 @@ async def _create_draft(
     )
     db.add(draft)
     await db.commit()
+    if conversation_id is not None:
+        await suggest_draft_lines(db, draft, receipt_files(member_files),
+                                  min_confidence=get_settings().spj_extract_min_confidence)
     await suggest_draft_slots(
         db,
         draft,

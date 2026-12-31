@@ -17,6 +17,10 @@ from app.models.file import File
 from tests.test_spj_draft import NOW, _setup
 
 
+def _is_line_call(kwargs) -> bool:
+    return kwargs["json"]["messages"][0]["content"].startswith("You read one Indonesian shop receipt")
+
+
 def test_create_draft_adds_valid_suggestions_without_sending_pii_or_amounts(monkeypatch):
     async def run():
         client, _, session = await _setup()
@@ -40,6 +44,8 @@ def test_create_draft_adds_valid_suggestions_without_sending_pii_or_amounts(monk
 
         async def post(self, url, *args, **kwargs):
             if str(url) == "https://llm.test/v1/chat/completions":
+                if _is_line_call(kwargs):  # per-receipt line proposal; an off-schema reply falls back to rules
+                    return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
                 calls.extend(kwargs["json"]["messages"])
                 return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
                     "suggestions": {"activity": "Pelatihan Literasi Keuangan", "program": "Sistem Informasi"},
@@ -96,6 +102,8 @@ def test_suggestion_failure_does_not_fail_draft(monkeypatch, failure):
 
         async def post(self, url, *args, **kwargs):
             nonlocal calls
+            if str(url) == "https://llm.test/v1/chat/completions" and _is_line_call(kwargs):
+                return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
             if str(url) == "https://llm.test/v1/chat/completions":
                 calls += 1
                 if failure == "timeout":

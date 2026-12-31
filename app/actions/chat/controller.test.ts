@@ -82,6 +82,12 @@ before(() => {
       return Response.json({ detail: 'Conversation not found' }, { status: 404 })
     }
 
+    if (url.match(/\/api\/conversations\/[^/]+$/) && method === 'DELETE') {
+      assert.equal((init?.headers as Headers).get('Authorization'), `Bearer ${MOCK_TOKEN}`)
+      return url.endsWith(`/api/conversations/${CONV.id}`)
+        ? new Response(null, { status: 204 })
+        : Response.json({ detail: 'Conversation not found' }, { status: 404 })
+    }
     if (url.match(/\/api\/conversations\/[^/]+$/) && method === 'PATCH') {
       assert.equal(method, 'PATCH')
       assert.equal(
@@ -244,6 +250,19 @@ describe('PATCH /chat/:conversationId rename', () => {
       ),
     )
     assert.equal(response.status, 404)
+  })
+})
+
+describe('DELETE /chat/:conversationId', () => {
+  it('forwards the bearer token and passes 204 and 404 through', async () => {
+    let cookie = await loginCookie()
+    for (let [conversationId, status] of [[CONV.id, 204], ['missing-id', 404]] as const) {
+      let response = await router.fetch(new Request(
+        'http://localhost' + routes.chat.delete.href({ conversationId }),
+        { method: 'DELETE', headers: { cookie } },
+      ))
+      assert.equal(response.status, status)
+    }
   })
 })
 

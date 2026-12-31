@@ -8,6 +8,7 @@ export const routes = route({
   chat: route('chat', {
     show: get(':conversationId'),
     rename: patch(':conversationId'),
+    delete: del(':conversationId'),
   }),
   // Generalist LLM catalog proxy (auth; server LLM_* key).
   models: route({
@@ -75,6 +76,7 @@ export const routes = route({
     review: get('drafts/:draftId/review'),
     update: patch('drafts/:draftId'),
     suggest: post('drafts/:draftId/suggest'),
+    reextract: post('drafts/:draftId/reextract'),
   }),
   spjOutput: route({
     generate: post('/api/spj/drafts/:draftId/generate'),

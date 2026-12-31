@@ -23,6 +23,7 @@ from app.routers import (
     query,
     spj,
     spj_outputs,
+    spj_reextract,
 )
 
 
@@ -90,6 +91,7 @@ def create_app() -> FastAPI:
     application.include_router(models.router)
     application.include_router(spj.router)
     application.include_router(spj_outputs.router)
+    application.include_router(spj_reextract.router)
     application.include_router(admin.router)
     return application
 

@@ -188,7 +188,9 @@ def test_upload_ocr_and_chat_send_only_text(tmp_path, monkeypatch, mock_llm, str
                     file = await db.get(File, file_id)
                     assert file.meta["ocr_page_confidence"] == {"1": 40}
                     assert file.data["text"] == raw_text
-                    assert file.data["ocr_corrected_text"] == {"1": raw_text.replace("Ttoal", "Total")}
+                    assert file.data["retrieval_text"] == raw_text.replace("Ttoal", "Total")
+                    chunk = (await db.scalars(select(DocumentChunk))).one()
+                    assert "Total" in chunk.text and "Ttoal" not in chunk.text
                     db.add(KnowledgeFile(id="membership", knowledge_id="kb", file_id=file_id, created_at=1))
                     await db.commit()
                 answer = await client.post("/api/chat/completions", json={
@@ -209,7 +211,7 @@ def test_upload_ocr_and_chat_send_only_text(tmp_path, monkeypatch, mock_llm, str
         for forbidden in (b"image_url", b"data:image", png, base64.b64encode(png), png.hex().encode()):
             assert forbidden not in body
     assert "Correct OCR spelling only" in calls[0][1]["messages"][0]["content"]
-    assert raw_text in str(calls[1][1]["messages"])
+    assert raw_text.replace("Ttoal", "Total") in str(calls[1][1]["messages"])  # chat retrieves corrected chunks
 
 
 @pytest.mark.parametrize("content", [None, b"binary", [{"type": "text", "text": "text"}]])

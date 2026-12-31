@@ -39,6 +39,8 @@ import {
   spjReviewTotalValueStyle,
   spjReviewEmptyStyle,
 } from './styles/spj/spj-review-styles.ts'
+/** Which reader produced a receipt's lines; reason is a short code such as invalid_json, never model text. */
+export type SpjLineProposal = { file_id: string; status: 'llm' | 'rules'; reason?: string }
 export interface SpjLineItem {
   desc: string
   qty: number | null
@@ -51,6 +53,8 @@ export interface SpjLineItem {
   edited?: boolean
   ocr_desc?: string
   ocr_index?: number
+  origin?: 'llm' | 'rules'
+  price_in_text?: boolean
   [key: string]: SerializableValue
 }
 export interface SpjFields {
@@ -59,6 +63,7 @@ export interface SpjFields {
   currency: string
   lines: SpjLineItem[]
   evidence_notes?: Record<string, string>
+  line_proposals?: SpjLineProposal[]
   confidence?: number
   below_threshold?: boolean
   [key: string]: SerializableValue

@@ -159,6 +159,16 @@ export async function renameConversation(
   })
 }
 
+export async function deleteConversation(
+  accessToken: string,
+  conversationId: string,
+): Promise<Response> {
+  return backendFetch(`/api/conversations/${conversationId}`, {
+    method: 'DELETE',
+    accessToken,
+  })
+}
+
 /** Authenticated model catalog page (search + offset/limit). */
 export async function listModels(
   accessToken: string,

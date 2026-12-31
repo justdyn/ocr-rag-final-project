@@ -1,14 +1,17 @@
 import { on, ref, type Handle, type RemixNode } from 'remix/component'
-import { prefersReducedMotion } from '../../utils/motion.ts'
+import { menuMotionRef, prefersReducedMotion } from '../../utils/motion.ts'
 import { PrimitiveIcon } from '../icons.tsx'
 import { focusRing } from './button.tsx'
 import { placeOverlay } from './overlay.ts'
 
-type Action = { label: string; disabled?: boolean; onSelect?: () => void; checked?: boolean; href?: string; download?: string; newTab?: boolean; icon?: RemixNode; chevron?: boolean; separatorBefore?: boolean }
+type Action = { label: string; disabled?: boolean; onSelect?: () => void; checked?: boolean; href?: string; download?: string; newTab?: boolean; icon?: RemixNode; chevron?: boolean; separatorBefore?: boolean; destructive?: boolean }
 export type MenuItem = Action & { children?: readonly Action[] }
 type Props = { id: string; label: string; items: readonly MenuItem[]; triggerContent?: RemixNode; triggerClassName?: string; panelClassName?: string; headerContent?: RemixNode; placement?: 'above' | 'below' | 'end' | 'end-bottom'; onOpen?: (trigger: HTMLButtonElement) => void }
-const panelStyle = 'fixed inset-auto m-0 max-h-[calc(100dvh-8px)] min-w-36 max-w-[calc(100vw-8px)] overflow-auto overscroll-contain rounded-oai-xl border border-oai-border bg-oai-bg-primary p-oai-2 text-oai-text-primary shadow-oai-01 transition-[opacity,transform] duration-[var(--menu-duration,200ms)] ease-[var(--ease-out)] data-[open=false]:pointer-events-none data-[open=false]:translate-y-1.5 data-[open=false]:scale-[.98] data-[open=false]:opacity-0 motion-reduce:transition-none'
-const itemStyle = `flex min-h-9 w-full items-center justify-between gap-oai-4 rounded-oai-md px-oai-4 text-start text-oai-web-body-sm hover:bg-oai-bg-tertiary focus:bg-oai-bg-tertiary disabled:opacity-50 ${focusRing}`
+const panelStyle = 'fixed inset-auto m-0 max-h-[calc(100dvh-8px)] min-w-36 max-w-[calc(100vw-8px)] overflow-auto overscroll-contain rounded-oai-xl border border-oai-border bg-oai-bg-elevated p-oai-3 text-oai-text-primary shadow-oai-02'
+const itemStyle = `flex min-h-9 w-full items-center justify-between gap-oai-3 rounded-oai-sm ps-2.5 pe-oai-4 text-start text-oai-web-footnote hover:bg-oai-bg-elevated-secondary focus:bg-oai-bg-elevated-secondary data-destructive:text-oai-label-danger disabled:opacity-50 ${focusRing}`
+const dividerStyle = 'my-oai-3 border-0 border-t border-oai-border'
+const MENU_OPEN_EASE = 'easeIn'
+const MENU_CLOSE_EASE = 'easeOut'
 
 export function Menu(handle: Handle<Props>) {
   let trigger: HTMLButtonElement
@@ -18,13 +21,22 @@ export function Menu(handle: Handle<Props>) {
   let activeSub: readonly Action[] | null = null
   let prefix = ''
   let typedAt = 0
-  let closeTimer: ReturnType<typeof setTimeout> | undefined
+  let motion: ReturnType<typeof menuMotionRef.current> | undefined
   let closing = false
 
-  function cancelMotion() {
-    if (closeTimer) clearTimeout(closeTimer)
-    closeTimer = undefined
-    root?.style.removeProperty('--menu-duration')
+  function clearMotion() {
+    motion?.cancel()
+    motion = undefined
+    for (let name of ['opacity', 'transform', 'transform-origin']) root.style.removeProperty(name)
+  }
+
+  function animateTo(opacity: number, transform: string, duration: string, ease: 'easeIn' | 'easeOut', onFinish: () => void) {
+    // stop() leaves the current values inline, so a reversal continues from them.
+    motion?.stop()
+    if (prefersReducedMotion()) return onFinish()
+    let ms = Number.parseFloat(getComputedStyle(root).getPropertyValue(duration))
+    motion = menuMotionRef.current(root, { opacity, transform }, { duration: ms / 1000, ease })
+    void motion.then(onFinish)
   }
 
   function items(panel: HTMLElement) {
@@ -41,37 +53,34 @@ export function Menu(handle: Handle<Props>) {
 
   function close(restoreFocus = true) {
     closeSub()
-    if (!root.matches(':popover-open')) return
+    if (closing || !root.matches(':popover-open')) return
     closing = true
     root.inert = true
     trigger.setAttribute('aria-expanded', 'false')
     root.dataset.open = 'false'
-    root.style.setProperty('--menu-duration', 'var(--motion-fast)')
-    closeTimer = setTimeout(() => {
+    animateTo(0, 'scale(0.96)', '--duration-oai-menu', MENU_CLOSE_EASE, () => {
       root.hidePopover()
+      clearMotion()
       root.inert = false
-      root.style.removeProperty('--menu-duration')
       closing = false
       if (restoreFocus) trigger.focus()
-    }, prefersReducedMotion() ? 0 : 120)
+    })
   }
 
   function open(edge: 'first' | 'last' = 'first') {
     handle.props.onOpen?.(trigger)
-    cancelMotion()
     closing = false
     if (!root.matches(':popover-open')) {
-      root.dataset.open = 'false'
       root.showPopover()
+      // Place before scaling: placeOverlay measures the panel's full-size box.
+      root.style.transformOrigin = placeOverlay(trigger, root, handle.props.placement ?? 'below')
+      root.style.opacity = '0'
+      root.style.transform = 'scale(0.96)'
     }
     root.inert = false
+    root.dataset.open = 'true'
     trigger.setAttribute('aria-expanded', 'true')
-    placeOverlay(trigger, root, handle.props.placement ?? 'below')
-    if (prefersReducedMotion()) root.dataset.open = 'true'
-    else {
-      root.style.setProperty('--menu-duration', 'var(--motion-base)')
-      requestAnimationFrame(() => { if (root.matches(':popover-open') && !root.inert && !closeTimer) root.dataset.open = 'true' })
-    }
+    animateTo(1, 'none', '--duration-oai-menu-open', MENU_OPEN_EASE, clearMotion)
     items(root).at(edge === 'first' ? 0 : -1)?.focus()
   }
 
@@ -141,16 +150,16 @@ export function Menu(handle: Handle<Props>) {
   return () => {
     let { id, label, items: options, triggerContent, triggerClassName, panelClassName, headerContent } = handle.props
     function renderItem(item: MenuItem) {
-      let content = <>{item.icon ? <span className="grid size-5 shrink-0 place-items-center">{item.icon}</span> : null}<span className="min-w-0 flex-1">{item.label}</span>{item.chevron ? <PrimitiveIcon name="ChevronRight" size={16} /> : null}</>
+      let content = <>{item.icon ? <span className="grid size-4.5 shrink-0 place-items-center">{item.icon}</span> : null}<span className="min-w-0 flex-1">{item.label}</span>{item.chevron ? <PrimitiveIcon name="ChevronRight" size={16} /> : null}</>
       if (item.href) return <a key={item.label} href={item.href} download={item.download} target={item.newTab ? "_blank" : undefined} rel={item.newTab ? "noopener" : undefined} role="menuitem" tabIndex={-1}
-        aria-label={item.label} className={itemStyle} mix={on('click', () => close(false))}>{content}</a>
+        aria-label={item.label} data-destructive={item.destructive ? 'true' : undefined} className={itemStyle} mix={on('click', () => close(false))}>{content}</a>
       let expanded = parent?.getAttribute('aria-label') === item.label
       return <button key={item.label} type="button" tabIndex={-1}
         role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
         aria-label={item.label} aria-checked={item.checked}
         aria-haspopup={item.children ? 'menu' : undefined}
         aria-controls={item.children && expanded ? `${id}-submenu` : undefined}
-        aria-expanded={item.children ? expanded : undefined} disabled={item.disabled} className={itemStyle}
+        aria-expanded={item.children ? expanded : undefined} disabled={item.disabled} data-destructive={item.destructive ? 'true' : undefined} className={itemStyle}
         mix={[on('click', event => {
           if (item.children) openSub(event.currentTarget, item.children, true)
           else {
@@ -177,10 +186,10 @@ export function Menu(handle: Handle<Props>) {
           event.preventDefault()
           open(event.key === 'ArrowDown' ? 'first' : 'last')
         })]}>{triggerContent ?? <>{label}<PrimitiveIcon name="ChevronDown" size={16} /></>}</button>
-      <div id={id} role="menu" aria-labelledby={`${id}-trigger`} data-open="false" popover="manual" className={`${panelStyle} ${panelClassName ?? ''} ${handle.props.placement === 'end-bottom' ? 'origin-left' : 'origin-bottom-left'}`}
+      <div id={id} role="menu" aria-labelledby={`${id}-trigger`} data-open="false" popover="manual" className={`${panelStyle} ${panelClassName ?? ''}`}
         mix={[ref((node, signal) => {
           root = node
-          signal.addEventListener('abort', cancelMotion, { once: true })
+          signal.addEventListener('abort', clearMotion, { once: true })
           node.ownerDocument.addEventListener('pointerdown', event => {
             let target = event.target as Node
             if (root.matches(':popover-open') && !root.contains(target) && !trigger.contains(target)) close(false)
@@ -193,16 +202,14 @@ export function Menu(handle: Handle<Props>) {
           if (!isOpen) {
             closing = false
             closeSub()
-            cancelMotion()
+            clearMotion()
             root.inert = false
           }
-        }), on('transitionend', event => {
-          if (event.target === root && root.dataset.open === 'true' && !root.inert) root.style.removeProperty('--menu-duration')
         }), on('keydown', event => keydown(event, root))]}>
-        {headerContent ? <div className="flex min-h-9 items-center gap-oai-4 px-oai-4 py-oai-2 text-oai-web-body-sm font-semibold">{headerContent}</div> : null}
-        {headerContent ? <hr className="my-oai-2 border-0 border-t border-oai-border" /> : null}
+        {headerContent ? <div className="flex min-h-9 items-center gap-oai-4 ps-2.5 pe-oai-4 py-oai-2 text-oai-web-body-sm font-semibold">{headerContent}</div> : null}
+        {headerContent ? <hr className={dividerStyle} /> : null}
         {options.flatMap(item => [
-          item.separatorBefore ? <hr key={`${item.label}-divider`} className="my-oai-2 border-0 border-t border-oai-border" /> : null,
+          item.separatorBefore ? <hr key={`${item.label}-divider`} className={dividerStyle} /> : null,
           renderItem({ ...item, separatorBefore: false }),
         ])}
         <div id={`${id}-submenu`} role="menu" aria-label={parent?.getAttribute('aria-label') ?? 'Submenu'}

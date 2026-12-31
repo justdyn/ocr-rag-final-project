@@ -1,11 +1,12 @@
 /**
  * GET /chat/:conversationId — open conversation by path identity.
  * PATCH /chat/:conversationId — rename proxy (thin; upstream status/body passthrough).
+ * DELETE /chat/:conversationId — delete proxy (204/404 passthrough).
  */
 import { createController } from 'remix/router'
 import { redirect } from 'remix/response/redirect'
 
-import { renameConversation } from '../../data/chat.ts'
+import { deleteConversation, renameConversation } from '../../data/chat.ts'
 import { loadChatShellServerContext } from '../../data/shell-context.ts'
 import { getAccessToken } from '../../middleware/session.ts'
 import { requireAuthFromSession } from '../../middleware/require-auth.ts'
@@ -47,6 +48,16 @@ export default createController(routes.chat, {
           { error: 'Could not update the conversation.' },
           { status: 502 },
         )
+      }
+    },
+
+    async delete({ session, params }) {
+      let auth = requireAuthFromSession(session, routes.home.href())
+      if (auth instanceof Response) return auth
+      try {
+        return await deleteConversation(auth, params.conversationId)
+      } catch {
+        return Response.json({ error: 'Could not delete the conversation.' }, { status: 502 })
       }
     },
 

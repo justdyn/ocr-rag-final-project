@@ -90,7 +90,7 @@ html:not([data-splash=open]) [data-animated=true] .tensho-shine {
 @media (prefers-reduced-motion: reduce) {
   [data-respect-motion=true] .tensho-letter,
   [data-respect-motion=true] .tensho-ghost,
-  [data-respect-motion=true] .tensho-shine { animation: none; }
+  [data-respect-motion=true] .tensho-shine { animation: none !important; } /* the splash-gated rules above are more specific */
   [data-respect-motion=true] .tensho-shine { display: none; }
 }
 `

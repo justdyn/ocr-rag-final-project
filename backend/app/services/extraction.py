@@ -11,7 +11,7 @@ from pathlib import Path
 from pypdf import PdfReader
 
 from app.core.config import get_settings
-from app.services.ocr import TesseractNotAvailableError, ocr_image, ocr_image_path
+from app.services.ocr import OcrPageResult, TesseractNotAvailableError, ocr_image, ocr_image_path
 
 # Pages with less usable text need OCR.
 TEXT_LAYER_MIN_CHARS_PER_PAGE = 20
@@ -78,7 +78,7 @@ def _extract_plain_text(path: Path) -> ExtractionResult:
     )
 
 
-def _join_pdf_pages(texts: list[str]) -> tuple[str, tuple[int, ...]]:
+def join_pages(texts: list[str]) -> tuple[str, tuple[int, ...]]:
     parts = [text.replace("\r\n", "\n").replace("\r", "\n") for text in texts]
     starts = []
     offset = 0
@@ -113,7 +113,7 @@ def _extract_pdf(path: Path) -> ExtractionResult:
         if len(text.strip()) < TEXT_LAYER_MIN_CHARS_PER_PAGE
     ]
     if not ocr_indices:
-        combined, page_starts = _join_pdf_pages(page_texts)
+        combined, page_starts = join_pages(page_texts)
         return ExtractionResult(
             text=combined,
             extraction_method="text_layer",
@@ -152,6 +152,7 @@ def _ocr_pdf_pages(
 
     methods = ["text_layer"] * len(texts)
     page_confidence: dict[str, float | None] = {}
+    page_results: dict[str, OcrPageResult] = {}
     receipt_rows = []
     try:
         pdf = pdfium.PdfDocument(str(path))
@@ -166,6 +167,7 @@ def _ocr_pdf_pages(
                 methods[index] = "ocr:tesseract"
                 receipt_rows.extend({**row, "page": index + 1} for row in result.rows or [])
                 page_confidence[str(index + 1)] = result.confidence
+                page_results[str(index + 1)] = result
         finally:
             pdf.close()
     except TesseractNotAvailableError as exc:
@@ -175,7 +177,7 @@ def _ocr_pdf_pages(
     except Exception as exc:
         raise ExtractionError("ocr_pdf_failed", f"PDF OCR failed: {exc}") from exc
 
-    text, page_starts = _join_pdf_pages(texts)
+    text, page_starts = join_pages(texts)
     if not text.strip():
         raise ExtractionError("empty_ocr", "OCR produced no text")
 
@@ -194,8 +196,20 @@ def _ocr_pdf_pages(
             "ocr_fallback": True,
             "ocr_page_confidence": page_confidence,
             "receipt_rows": receipt_rows,
+            **_ocr_meta(page_results),
         },
     )
+
+
+def _ocr_meta(pages: dict[str, OcrPageResult]) -> dict:
+    """KF-03/KF-12 run details per OCR page; file-level keys repeat the first page with summed time."""
+    details = {page: {"orientation_deg": r.orientation_deg, "ocr_lang": r.ocr_lang, "ocr_passes": r.ocr_passes,
+                      "ocr_ms": r.ocr_ms, "preprocess": r.preprocess} for page, r in pages.items()}
+    if not details:
+        return {}
+    first = next(iter(details.values()))
+    return {**first, "ocr_ms": sum(d["ocr_ms"] for d in details.values()),
+            "ocr_passes": max(d["ocr_passes"] for d in details.values()), "ocr_pages": details}
 
 
 def _extract_image(path: Path) -> ExtractionResult:
@@ -215,7 +229,7 @@ def _extract_image(path: Path) -> ExtractionResult:
         page_count=1,
         ocr_confidence=result.confidence,
         meta={"source": "image", "receipt_rows": result.rows or [],
-              "ocr_page_confidence": {"1": result.confidence}},
+              "ocr_page_confidence": {"1": result.confidence}, **_ocr_meta({"1": result})},
     )
 
 
