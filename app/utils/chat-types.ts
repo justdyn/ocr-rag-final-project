@@ -48,7 +48,7 @@ export type ChatMessage = {
   spj_output?: SpjOutput | null
   /** Set when the assistant turn finished (or failed after partial text). */
   incomplete?: boolean
-  /** Server message id from `done` when available. */
+  /** Server message id: user turns get it from `sources`, assistant turns from `done`. */
   messageId?: string
 }
 
@@ -159,7 +159,7 @@ export function messagesFromPersisted(rows: PersistedMessage[]): ChatMessage[] {
       attachments: attachments.length > 0 ? attachments : undefined,
       spj_output: row.spj_output ?? null,
       incomplete: incomplete || undefined,
-      messageId: row.role === 'assistant' ? row.id : undefined,
+      messageId: row.id,
     })
   }
   return out

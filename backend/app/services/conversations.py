@@ -214,6 +214,62 @@ async def delete_conversation(
     return True
 
 
+class TruncateError(Exception):
+    """Why a retry/edit cut was refused; mapped to ``ChatServiceError`` by the caller."""
+
+    def __init__(self, code: str, message: str, status_code: int) -> None:
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        super().__init__(message)
+
+
+async def truncate_messages_from(
+    db: AsyncSession, *, conversation_id: str, message_id: str
+) -> list[str]:
+    """Delete a user turn and every message after it, ahead of a retry or edit.
+
+    The cut follows the same ``created_at`` order as ``list_messages_for_conversation``
+    so it lands exactly where the UI shows the turn. Memory provenance is detached
+    (SET NULL semantics; SQLite FKs are not enforced). A turn that would take an SPJ
+    package with it is refused: those outputs are versioned files we never discard
+    implicitly. Does not commit; the caller commits with the replacement user turn.
+    """
+    rows = list(
+        (
+            await db.scalars(
+                select(Message)
+                .where(Message.conversation_id == conversation_id)
+                .order_by(Message.created_at.asc())
+            )
+        ).all()
+    )
+    index = next((i for i, row in enumerate(rows) if row.id == message_id), None)
+    if index is None:
+        raise TruncateError("message_not_found", "Message not found", 404)
+    if rows[index].role != "user":
+        raise TruncateError(
+            "invalid_edit_target", "Only your own messages can be retried or edited.", 400
+        )
+    doomed = [row.id for row in rows[index:]]
+    has_output = await db.scalar(
+        select(SpjOutput.id).where(SpjOutput.message_id.in_(doomed)).limit(1)
+    )
+    if has_output is not None:
+        raise TruncateError(
+            "edit_blocked_by_spj_output",
+            "This would remove a generated SPJ package. Start a new chat to ask again.",
+            409,
+        )
+    await db.execute(
+        update(UserMemory)
+        .where(UserMemory.source_message_id.in_(doomed))
+        .values(source_message_id=None)
+    )
+    await db.execute(delete(Message).where(Message.id.in_(doomed)))
+    return doomed
+
+
 async def list_messages_for_conversation(
     db: AsyncSession,
     *,

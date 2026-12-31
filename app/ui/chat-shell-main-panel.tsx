@@ -27,7 +27,8 @@ import {
   runKnowledgeChatStream,
   type ChatStreamMutableState,
 } from '../utils/chat-stream-client.ts'
-import type { ChatMessage, ChatStreamError } from '../utils/chat-types.ts'
+import type { ChatAttachment, ChatMessage, ChatStreamError } from '../utils/chat-types.ts'
+import { planResend, type ResendPlan } from '../utils/chat-resend.ts'
 import type { SpjDraftSerializable } from './spj-review-panel.tsx'
 import type { SentAttachment } from '../utils/composer-attachments.ts'
 import {
@@ -265,7 +266,28 @@ export const ChatShellMainPanel = clientEntry(
       handle.update(); requestFollowScroll()
     }
 
-    async function sendQuery(query: string, sent: SentAttachment[]) {
+    function sendQuery(query: string, sent: SentAttachment[]) {
+      let attachments: ChatAttachment[] = sent.map((row) => ({
+        file_id: row.fileId,
+        filename: row.filename,
+        content_type: null,
+        extraction_method: null,
+        ocr_confidence: null,
+        text_excerpt: null,
+      }))
+      return runTurn(query, attachments, null)
+    }
+
+    /** Retry (same text) or edit (new text) a user turn; later turns are replaced. */
+    function resendMessage(localId: string, content: string) {
+      if (streaming) return
+      let plan = planResend(messages, localId)
+      let query = content.trim()
+      if (!plan || !query) return
+      return runTurn(query, plan.prompt.attachments ?? [], plan)
+    }
+
+    async function runTurn(query: string, attachments: ChatAttachment[], resend: ResendPlan | null) {
       if (!query || streaming) return
 
       if (!authenticated) {
@@ -286,14 +308,6 @@ export const ChatShellMainPanel = clientEntry(
       syncScrollFab(false)
       syncGeneratingIndicator(true)
 
-      let attachments = sent.map((row) => ({
-        file_id: row.fileId,
-        filename: row.filename,
-        content_type: null,
-        extraction_method: null,
-        ocr_confidence: null,
-        text_excerpt: null,
-      }))
       let userMsg: ChatMessage = {
         localId: newChatLocalId('user'),
         role: 'user',
@@ -307,9 +321,10 @@ export const ChatShellMainPanel = clientEntry(
         content: '',
         sources: [],
       }
+      let previousMessages = messages
       animateLocalIds.add(userMsg.localId)
       animateLocalIds.add(assistantMsg.localId)
-      messages = [...messages, userMsg, assistantMsg]
+      messages = [...(resend ? resend.prefix : messages), userMsg, assistantMsg]
       handle.update()
       requestFollowScroll()
 
@@ -360,7 +375,8 @@ export const ChatShellMainPanel = clientEntry(
           knowledgeId,
           query,
           conversationId,
-          attachmentFileIds: sent.map((row) => row.fileId),
+          attachmentFileIds: attachments.map((row) => row.file_id),
+          editFromMessageId: resend?.editFromMessageId,
           state,
           assistantLocalId: assistantMsg.localId,
           signal: abortController.signal,
@@ -377,6 +393,9 @@ export const ChatShellMainPanel = clientEntry(
           },
         })
         messages = state.messages
+        // The new prompt only gets a server id once the cut is committed; without
+        // one the retry/edit was refused (e.g. 409) and the stored thread is unchanged.
+        if (resend && !messages.find((item) => item.localId === userMsg.localId)?.messageId) messages = previousMessages
         conversationId = state.conversationId
         streamError = state.streamError
         maybeUpsertConversation()
@@ -394,6 +413,7 @@ export const ChatShellMainPanel = clientEntry(
           code: 'network',
           detail: 'Could not reach the chat service. Check your connection.',
         }
+        if (resend) messages = previousMessages
       }
 
       streaming = false
@@ -413,7 +433,7 @@ export const ChatShellMainPanel = clientEntry(
 
       return renderChatShellThread({
         authenticated, messages, knowledgeId, knowledgeName, conversationId,
-        streaming, streamError, composerReset, sendQuery, onScopeReady,
+        streaming, streamError, composerReset, sendQuery, resendMessage, onScopeReady,
         title: conversationId ? conversationLabel({ title: conversationTitle }) : undefined,
         bindListScroll, showScopePrompt, animateLocalIds, showScrollFab, jumpToBottom,
         onScrollFabRef: (el) => { scrollFabEl = el },

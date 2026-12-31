@@ -14,6 +14,8 @@ export type ChatCompletionsBody = {
   k?: number
   /** Owned file ids to snapshot onto the persisted user message. */
   attachment_file_ids?: string[]
+  /** Retry/edit: user turn to cut the thread at before the new turn is written. */
+  edit_from_message_id?: string | null
 }
 
 export type ModelListItem = {
@@ -73,6 +75,9 @@ export async function proxyKnowledgeChatStream(
       ...(typeof body.k === 'number' ? { k: body.k } : {}),
       ...(body.attachment_file_ids?.length
         ? { attachment_file_ids: body.attachment_file_ids }
+        : {}),
+      ...(body.edit_from_message_id
+        ? { edit_from_message_id: body.edit_from_message_id }
         : {}),
     },
   })

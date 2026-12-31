@@ -225,6 +225,8 @@ const primitiveGlyphs = {
   ChevronDown: <path d="m6 9 6 6 6-6" />,
   ChevronRight: <path d="m9 6 6 6-6 6" />,
   Check: <path d="m5 12 4 4L19 6" />,
+  Retry: <><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9" /><path d="M4.5 4.5V9H9" /></>,
+  Pencil: <><path d="m14 6.5 3.5 3.5" /><path d="M5 19l.9-3.9L15.6 5.4a2.1 2.1 0 0 1 3 3L8.9 18.1z" /></>,
   X: <path d="m6 6 12 12M18 6 6 18" />,
   Plus: <path d="M12 5v14M5 12h14" />,
   Info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5m0-8h.01" /></>,

@@ -27,6 +27,7 @@ export default createController(routes.knowledge.chatStream, {
         conversation_id?: unknown
         k?: unknown
         attachment_file_ids?: unknown
+        edit_from_message_id?: unknown
       } | null
 
       let query = typeof body?.query === 'string' ? body.query.trim() : ''
@@ -53,12 +54,22 @@ export default createController(routes.knowledge.chatStream, {
         if (ids.length > 0) attachmentFileIds = ids
       }
 
+      // Retry/edit target; the backend checks it belongs to this conversation.
+      let editFromMessageId =
+        typeof body?.edit_from_message_id === 'string' && body.edit_from_message_id.trim()
+          ? body.edit_from_message_id.trim().slice(0, 36)
+          : null
+      if (editFromMessageId && !conversationId) {
+        return Response.json({ error: 'Retry and edit need an open conversation.' }, { status: 400 })
+      }
+
       try {
         return await proxyKnowledgeChatStream(auth, params.knowledgeId, {
           query,
           conversation_id: conversationId,
           k,
           attachment_file_ids: attachmentFileIds,
+          edit_from_message_id: editFromMessageId,
         }, request.signal)
       } catch (error) {
         let message =

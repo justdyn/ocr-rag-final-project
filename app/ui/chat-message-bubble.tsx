@@ -1,26 +1,24 @@
 /**
  * One chat turn — ChatGPT-style conversation layout: right-aligned user pill,
  * flush assistant prose (no card), citations inline on assistant turns.
+ * User turns (pill, Retry / Edit / Copy) live in chat-user-turn.tsx.
  */
 import type { Handle } from 'remix/component'
 import { PrimitiveIcon } from './icons.tsx'
 import { Spinner } from './primitives/loading.tsx'
 import { Tooltip } from './primitives/tooltip.tsx'
 
-import { ChatMessageAttachments } from './chat-message-attachments.tsx'
 import { ChatFileCards } from './chat-file-cards.tsx'
+import { ChatUserTurn } from './chat-user-turn.tsx'
 import { ChatCitationReveal } from './chat-citation-reveal.tsx'
 import { MarkdownRender, type MarkdownRenderProps } from './markdown-render.tsx'
 import { sourceByCitationId } from '../utils/chat-citations.ts'
 import type { ChatMessage } from '../utils/chat-types.ts'
-import { entranceFast, entranceUserBubble } from '../utils/motion.ts'
+import { entranceFast } from '../utils/motion.ts'
 import {
   assistantPendingStyle,
   assistantProseStyle,
   assistantRowStyle,
-  userPillStyle,
-  userRowStyle,
-  userTextStyle,
 } from './styles/chat-shell/message-styles.ts'
 
 export type ChatMessageBubbleProps = {
@@ -28,6 +26,8 @@ export type ChatMessageBubbleProps = {
   streaming?: boolean
   /** Animate a newly inserted turn once. */
   animateEntrance?: boolean
+  /** User turns only: retry or edit; omitted when the turn cannot be resent. */
+  onResend?: (content: string) => void
 }
 
 export function ChatMessageBubble(handle: Handle<ChatMessageBubbleProps>) {
@@ -58,16 +58,7 @@ export function ChatMessageBubble(handle: Handle<ChatMessageBubbleProps>) {
     let { message, animateEntrance = false, streaming = false } = handle.props
 
     if (message.role === 'user') {
-      return (
-        <li mix={[userRowStyle, animateEntrance ? entranceUserBubble() : undefined]}>
-          {message.attachments?.length ? <ChatMessageAttachments attachments={message.attachments} /> : null}
-          {message.content ? (
-            <div data-user-bubble="" mix={userPillStyle}>
-              <p mix={userTextStyle}>{message.content}</p>
-            </div>
-          ) : null}
-        </li>
-      )
+      return <ChatUserTurn message={message} animateEntrance={animateEntrance} onResend={handle.props.onResend} />
     }
 
     if (sources !== message.sources) {

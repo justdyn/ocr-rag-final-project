@@ -54,6 +54,14 @@ describe('applyChatSseFrame', () => {
     assert.equal(state.messages[0]!.sources.length, 1)
   })
 
+  it('sources frame stamps the persisted id on the prompt so it can be retried', () => {
+    let state = stateWith({})
+    state.messages.unshift({ localId: 'user-1', role: 'user', content: 'hi', sources: [] })
+    applyChatSseFrame('sources', { sources: [], user_message_id: 'm-user' }, state, 1)
+    assert.equal(state.messages[0]!.messageId, 'm-user')
+    assert.equal(state.messages[1]!.messageId, undefined)
+  })
+
   it('ignores empty deltas', () => {
     let state = stateWith({ content: 'kept' })
     applyChatSseFrame('token', { delta: '' }, state, 0)
@@ -157,4 +165,20 @@ it('batches token reads but delivers sources and the final reply immediately', a
   assert.equal(cancelled, 1)
   assert.equal(state.conversationId, 'conversation')
   assert.equal(state.messages[0]!.messageId, 'saved')
+})
+
+it('sends edit_from_message_id only for a retry or edit', async (t) => {
+  let bodies: Record<string, unknown>[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)))
+    return new Response('event: done\ndata: {"message_id":"m"}\n\n')
+  })
+  for (let editFromMessageId of ['m-user', null]) {
+    await runKnowledgeChatStream({
+      knowledgeId: 'knowledge', query: 'again', conversationId: 'c1', editFromMessageId,
+      state: stateWith({}), assistantLocalId: 'asst-1', onUpdate: () => {},
+    })
+  }
+  assert.equal(bodies[0]!.edit_from_message_id, 'm-user')
+  assert.equal('edit_from_message_id' in bodies[1]!, false)
 })

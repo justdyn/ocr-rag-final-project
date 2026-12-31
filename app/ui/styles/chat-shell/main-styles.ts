@@ -339,6 +339,8 @@ export const chatThreadStyle = css({
   flexDirection: 'column',
   '& > li + li': { marginBlockStart: 'var(--spacing-oai-12)' },
   '& > li:has(> .assistant-response-actions) + li:has([data-user-bubble], [aria-label="Attached files"])': { marginBlockStart: 0 },
+  // The user turn's action row already spaces it from the reply below.
+  '& > li:has(> [data-user-actions]) + li': { marginBlockStart: 0 },
   width: '100%',
   padding: '16px 0 24px',
 })
