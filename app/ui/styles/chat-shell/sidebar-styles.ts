@@ -67,11 +67,14 @@ export const sidebarStyle = css({
   overflow: 'clip',
   transform: 'translateX(0)',
   opacity: 1,
+  '& [data-editing] [data-sidebar-label]': { visibility: 'hidden' },
   [`@media (min-width: ${NAV_DESKTOP_MIN_PX}px)`]: {
     '& [data-sidebar-label]': {
       opacity: 1, visibility: 'visible', whiteSpace: 'nowrap',
       '@media (prefers-reduced-motion: no-preference)': {
-        transition: labelTransition, transitionDelay: 'calc(var(--motion-base) + 20ms)',
+        transition: labelTransition,
+        // Visibility is not delayed, so a renamed row's label returns at once.
+        transitionDelay: 'calc(var(--motion-base) + 20ms), calc(var(--motion-base) + 20ms), 0ms',
       },
     },
     '&[data-open="false"]': {
@@ -223,19 +226,21 @@ export const sidebarItemLabelStyle = css({
   whiteSpace: 'nowrap',
 })
 
-/** Inline rename input — swaps in for the label span while `editingId === row.id`. */
+/** Inline rename input: covers the row; 9px padding + 1px border puts its text on the label's 10px. */
 export const sidebarItemRenameInputStyle = css({
-  flex: '1 1 auto',
-  minWidth: 0,
-  maxWidth: '200px',
+  width: '100%',
+  height: '100%',
   margin: 0,
-  padding: '1px 5px',
+  padding: '6.5px 9px 7.5px',
   font: 'inherit',
-  color: 'inherit',
-  background: 'transparent',
+  fontSize: 'var(--text-oai-web-body-sm)',
+  lineHeight: 'var(--text-oai-web-body-sm--line-height)',
+  color: 'var(--color-oai-text-primary)',
   border: '1px solid var(--color-oai-border-heavy)',
-  borderRadius: '6px',
+  borderRadius: 'var(--radius-oai-md)',
   outline: 'none',
+  '&[data-counting]': { paddingInlineEnd: '64px' },
+  '@media (max-width: 767px), (pointer: coarse)': { fontSize: '16px' },
   '&:focus-visible': { outline: '2px solid var(--color-oai-accent-blue)', outlineOffset: '2px' },
 })
 

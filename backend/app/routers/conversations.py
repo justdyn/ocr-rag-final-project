@@ -16,6 +16,7 @@ from app.schemas.chat import (
     MessageResponse,
 )
 from app.services.conversations import (
+    delete_conversation,
     get_conversation_for_user,
     get_last_conversation_scope,
     list_conversations_for_user,
@@ -97,3 +98,16 @@ async def patch_conversation(
     if summary is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return summary
+
+
+@router.delete("/{conversation_id}", status_code=204)
+async def remove_conversation(
+    conversation_id: str,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> None:
+    """Delete an owned chat and its SPJ artifacts (404 if missing/not owned)."""
+    if not await delete_conversation(
+        db, user_id=current_user.id, conversation_id=conversation_id
+    ):
+        raise HTTPException(status_code=404, detail="Conversation not found")

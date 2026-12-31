@@ -133,7 +133,8 @@ describe('sidebar header actions collapsed Search', () => {
     const view = render(<ChatSidebar authenticated initialOpen={false} />)
     try {
       const logo = view.$('[data-sidebar-logo]')
-      assert.ok(logo?.querySelector('svg'))
+      assert.equal(logo?.querySelector('svg')?.getAttribute('data-animated'), 'true')
+      assert.equal(logo?.querySelector('svg')?.getAttribute('data-respect-motion'), 'true')
       assert.match(ruleFor(logo?.parentElement ?? null), /data-sidebar-logo[^}]*visibility:\s*hidden/)
     } finally {
       view.cleanup()

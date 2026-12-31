@@ -3,7 +3,7 @@
  * Remix 3 is not React — use framer-motion/dom `animate()` + @remix-run/ui/animation mixins,
  * not React `motion.*` components (those need a React runtime).
  */
-import { animate } from 'framer-motion/dom'
+import { animate, animateMini } from 'framer-motion/dom'
 import { animateEntrance, spring } from '@remix-run/ui/animation'
 
 export { animate }
@@ -82,6 +82,20 @@ export const scrollTweenRef: {
 } = {
   current: (from, to, durationSec, onUpdate) =>
     animate(from, to, { duration: durationSec, onUpdate }),
+}
+
+/**
+ * Node-test seam for Menu open/close. `animateMini`, not `animate`: the full engine turns a
+ * `transform: 'none'` target into `scale(0)` and rewrites inline styles after they are cleared.
+ */
+export const menuMotionRef: {
+  current: (
+    node: HTMLElement,
+    to: { opacity: number; transform: string },
+    options: { duration: number; ease: 'easeIn' | 'easeOut' },
+  ) => { stop(): void; cancel(): void; then(onFinish: () => void): unknown }
+} = {
+  current: (node, to, options) => animateMini(node, to, options),
 }
 
 export function animateScrollBottom(el: HTMLElement): void {

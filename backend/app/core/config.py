@@ -45,6 +45,9 @@ class Settings(BaseModel):
     ocr_engine: str = Field(default="tesseract")
     # Provisional threshold on the Tesseract 0–100 scale. Revisit after the pilot.
     ocr_low_confidence_threshold: float = Field(default=60, ge=0, le=100)
+    ocr_lang: str = Field(default="ind+eng")
+    ocr_orientation: bool = Field(default=True)
+    ocr_preprocess: bool = Field(default=True)  # KF-12; outside Iterasi 1 unless the proposal moves it
 
     # Upload limits (PRD does not specify; 25 MiB chosen for FYP demo)
     attachment_wait_timeout_s: float = Field(default=120, gt=0)
@@ -128,6 +131,9 @@ def get_settings() -> Settings:
         jwt_expire_minutes=int(os.getenv("JWT_EXPIRE_MINUTES", str(60 * 24 * 7))),
         ocr_engine=os.getenv("OCR_ENGINE", "tesseract"),
         ocr_low_confidence_threshold=float(os.getenv("OCR_LOW_CONFIDENCE_THRESHOLD", "60")),
+        ocr_lang=os.getenv("OCR_LANG", "ind+eng"),
+        ocr_orientation=_env_bool("OCR_ORIENTATION", True),
+        ocr_preprocess=_env_bool("OCR_PREPROCESS", True),
         attachment_wait_timeout_s=float(os.getenv("ATTACHMENT_WAIT_TIMEOUT_S", "120")),
         ingest_concurrency=int(os.getenv("INGEST_CONCURRENCY", "2")),
         max_upload_bytes=int(

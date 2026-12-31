@@ -39,6 +39,9 @@
   --color-oai-accent-green: #008635;
   --color-oai-selected: var(--color-oai-accent-blue);
   --shadow-oai-01: 0 4px 16px #0000000D;
+  /* Tailwind inlines --shadow-* into utilities, so dark mode overrides the tint, not the shadow. */
+  --color-oai-shadow-02: #0000001a;
+  --shadow-oai-02: 0 10px 15px -3px var(--color-oai-shadow-02), 0 4px 6px -4px var(--color-oai-shadow-02);
 
   /* Web metrics have their own utilities so existing File Reviewer typography keeps its paint. */
   --text-oai-web-heading-1: 36px;
@@ -69,6 +72,10 @@
   --text-oai-web-label-sm--line-height: 18px;
   --text-oai-web-label-sm--font-weight: 600;
   --text-oai-web-label-sm--letter-spacing: -0.32px;
+  --text-oai-web-footnote: 13px;
+  --text-oai-web-footnote--line-height: 18px;
+  --text-oai-web-footnote--font-weight: 500;
+  --text-oai-web-footnote--letter-spacing: -0.08px;
 
   --text-oai-caption: 12px;
   --text-oai-caption--line-height: 16px;
@@ -97,6 +104,7 @@
   --color-oai-success: #00692a;
   --color-oai-warning: #923b0f;
   --color-oai-danger: #911e1b;
+  --color-oai-label-danger: #d62a26;
 
   --font-oai-sans: var(--font-sans);
   --font-oai-mono: var(--font-mono);
@@ -110,6 +118,7 @@
   --spacing-oai-0: 0px;
   --spacing-oai-1: 2px;
   --spacing-oai-2: 4px;
+  --spacing-oai-3: 6px;
   --spacing-oai-4: 8px;
   --spacing-oai-6: 12px;
   --spacing-oai-8: 16px;
@@ -145,6 +154,7 @@
 
   --duration-oai-basic: 150ms;
   --duration-oai-menu: 120ms;
+  --duration-oai-menu-open: 160ms;
   --duration-oai-tooltip: 120ms;
   --duration-oai-dialog: 220ms;
   --duration-oai-sheet: 220ms;
@@ -188,6 +198,8 @@
   --color-oai-success: #40c977;
   --color-oai-warning: #ff9e6c;
   --color-oai-danger: #ff9b99;
+  --color-oai-label-danger: var(--color-oai-danger);
+  --color-oai-shadow-02: rgb(0 0 0 / 36%);
   --shadow-oai-100: 0 1px 2px -1px rgb(0 0 0 / 20%);
   --shadow-oai-200: 0 2px 4px -1px rgb(0 0 0 / 20%);
   --shadow-oai-300: 0 4px 8px -2px rgb(0 0 0 / 36%);

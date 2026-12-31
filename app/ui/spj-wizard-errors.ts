@@ -2,6 +2,7 @@ import { spbyFields } from '../utils/spby-fields.ts'
 import type { SpjLineItem } from './spj-review-panel.tsx'
 import type { SpjDetails } from './spj-package-fields.tsx'
 import type { SpjPhotoGroup } from '../utils/spj-photo-roles.ts'
+import { lineValueErrors } from './spj-wizard-stores.ts'
 
 export function wizardErrors(step: number, details: SpjDetails[], lines: SpjLineItem[], groups: SpjPhotoGroup[], roles: Record<string, string>) {
   const errors: Record<string, string> = {}
@@ -12,6 +13,7 @@ export function wizardErrors(step: number, details: SpjDetails[], lines: SpjLine
     requireValue('spj-activity-activity', 'Nama kegiatan', details[0]?.activity)
     requireValue('spj-activity-program', 'Program studi', details[0]?.program)
   }
+  if (step === 2) Object.assign(errors, lineValueErrors(lines))
   if (step === 2) details.forEach((document, index) => {
     for (const [key, label] of spbyFields) requireValue(`spj-shop-${index}-${key}`, label, document[key])
     if (!lines.some((line) => (line.spby_index ?? 0) === index && line.included !== false))

@@ -44,10 +44,10 @@ export function Textarea(handle: Handle<TextControl & { rows?: number; autoGrow?
 }
 
 type Option = { value: string; label: string; disabled?: boolean }
-export function Select(handle: Handle<CommonControl & { options: readonly Option[]; defaultValue?: string }>) {
+export function Select(handle: Handle<CommonControl & { options: readonly Option[]; defaultValue?: string; mix?: MixInput<HTMLSelectElement> }>) {
   return () => {
-    let { options, defaultValue, ...props } = handle.props
-    return <select {...props} className={fieldStyle}>
+    let { options, defaultValue, mix, ...props } = handle.props
+    return <select {...props} className={fieldStyle} mix={mix}>
       {options.map(option => <option key={option.value} value={option.value} disabled={option.disabled}
         selected={option.value === defaultValue}>{option.label}</option>)}
     </select>

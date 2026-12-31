@@ -8,13 +8,17 @@ MAX_DESCRIPTION = 1000
 VALUE_KEYS = ("desc", "qty", "unit_price")
 
 
+def _in_range(value, maximum: int) -> bool:
+    return value is None or (type(value) in (int, float) and 0 <= value <= maximum and not value % 1)
+
+
 def edit_package_lines(previous: list[dict], submitted: list) -> list[dict]:
     if len(submitted) > MAX_LINES:
         raise HTTPException(422, f"Maksimal {MAX_LINES} baris barang per draf.")
     ocr_rows = [line for line in previous if line.get("source") != "manual"]
     result = []
     position = 0
-    for row in submitted:
+    for number, row in enumerate(submitted, 1):
         if not isinstance(row, dict) or row.get("source", "ocr") not in ("ocr", "manual"):
             raise HTTPException(422, "Baris barang tidak valid.")
         manual = row.get("source") == "manual"
@@ -34,9 +38,14 @@ def edit_package_lines(previous: list[dict], submitted: list) -> list[dict]:
             raise HTTPException(422, f"Isi deskripsi barang, maksimal {MAX_DESCRIPTION} karakter dalam satu baris.")
         values = {"desc": desc.strip()}
         for key, label, maximum in (("qty", "Qty", 1_000_000), ("unit_price", "Harga satuan", 1_000_000_000)):
-            value = row.get(key, stored.get(key))
-            if value is not None and (type(value) not in (int, float) or not 0 <= value <= maximum or value % 1):
-                raise HTTPException(422, f"{label} harus berupa bilangan bulat antara 0 dan {maximum}, atau kosong.")
+            fallback = stored.get(key)
+            if not _in_range(fallback, maximum):
+                fallback = None  # a legacy out-of-range OCR value must not block saves of untouched rows
+            value = row.get(key, fallback)
+            if not _in_range(value, maximum):
+                # "Barang N (desc): Label ..." — the wizard maps N and the label back to the row input.
+                raise HTTPException(422, f"Barang {number} ({desc.strip()[:40]}): {label} harus berupa "
+                                         f"bilangan bulat antara 0 dan {maximum}, atau kosong.")
             values[key] = int(value) if value is not None else None
         included = row.get("included", stored.get("included", True))
         index = row.get("spby_index", stored.get("spby_index", 0))

@@ -131,6 +131,9 @@ def _clean_details(details: Any) -> dict:
     for key in (*CELLS, "program", "activity", "vendor"):
         if key not in details:
             continue
+        if details[key] is None and key in OPTIONAL_TEXT:
+            cleaned[key] = None  # the stored form of a cleared optional field round-trips
+            continue
         cleaned[key] = _clean_text(details[key], f"Invalid {key}")
         if key in OPTIONAL_TEXT:
             cleaned[key] = cleaned[key] or None  # a cleared field matches an untouched draft

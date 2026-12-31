@@ -80,7 +80,9 @@ def _write_files(draft_id: str, version: int, files: dict[str, bytes]) -> None:
 
 
 def _remove_dir(draft_id: str, version: int) -> None:
-    shutil.rmtree(get_settings().data_dir / _relative_dir(draft_id, version), ignore_errors=True)
+    path = resolve_path(_relative_dir(draft_id, version))
+    if path is not None and path != (get_settings().data_dir / ROOT).resolve():
+        shutil.rmtree(path, ignore_errors=True)
 
 
 async def _next_version(db: AsyncSession, draft_id: str) -> int:

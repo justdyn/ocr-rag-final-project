@@ -22,7 +22,7 @@ from app.services.chunking import split_text_with_offsets
 from app.services.chroma_store import delete_file_collection, upsert_chunks
 from app.services.embeddings import embed_texts
 from app.services.extraction import ExtractionError, extract_file
-from app.services.ocr_correction import correct_ocr_pages
+from app.services.ocr_correction import correct_ocr_pages, retrieval_text, split_pages
 from app.services.knowledge import invalidate_caches_for_file
 from app.services.spj_fields import extract_fields as extract_spj_fields
 
@@ -91,15 +91,13 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
         extracted = await asyncio.to_thread(extract_file, path, extension=extension)
         _set_progress(file_id, 0.55)
         confidence = (extracted.meta or {}).get('ocr_page_confidence', {})
-        starts = extracted.page_starts or (0,)
-        ocr_pages = {
-            page: extracted.text[starts[int(page) - 1] + (page != '1'):
-                                 starts[int(page)] if int(page) < len(starts) else None]
-            for page in confidence
-        }
+        raw_pages = split_pages(extracted.text, extracted.page_starts)
+        ocr_pages = {page: raw_pages[int(page) - 1] for page in confidence}
         corrections = await correct_ocr_pages(
             db, file_id=file_id, user_id=file_row.user_id, pages=ocr_pages, confidence=confidence,
         ) if ocr_pages else {}
+        # Corrected pages feed chunks/BM25/embeddings and the LLM line proposal; rules and money read raw text.
+        search_text, search_starts = retrieval_text(extracted.text, extracted.page_starts, corrections)
 
         # Pure sync compute — no DB read held across embed/Chroma below.
         _set_progress(file_id, 0.65)
@@ -112,13 +110,13 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
         )
 
         positioned_chunks = split_text_with_offsets(
-            extracted.text,
+            search_text,
             chunk_size=settings.chunk_size,
             chunk_overlap=settings.chunk_overlap,
         )
         chunks = [text for _, text in positioned_chunks]
         pages = [
-            bisect_right(extracted.page_starts, start) or None
+            bisect_right(search_starts, start) or None
             for start, _ in positioned_chunks
         ]
         for row in (extracted.meta or {}).get("receipt_rows", []):
@@ -230,8 +228,8 @@ async def run_ingestion(db: AsyncSession, file_id: str) -> None:
             ready_row.ocr_confidence = extracted.ocr_confidence
             meta["ocr_corrected_pages"] = sorted(map(int, corrections))
             ready_row.data = {"text": extracted.text, "fields": fields}
-            if corrections:
-                ready_row.data = {**ready_row.data, "ocr_corrected_text": corrections}
+            if search_text != extracted.text:
+                ready_row.data = {**ready_row.data, "retrieval_text": search_text}
             ready_row.meta = meta
             ready_row.updated_at = now
             await db.commit()

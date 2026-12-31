@@ -1,5 +1,5 @@
 import { scrollFade } from '../utils/scroll-fade.ts'
-import { clientEntry, on, ref, type Handle, type SerializableProps } from 'remix/component'
+import { clientEntry, navigate, on, ref, type Handle, type SerializableProps } from 'remix/component'
 import { routes } from '../routes.ts'
 import { SHELL_COPY } from '../utils/chat-shell-copy.ts'
 import { NAV_DRAWER_QUERY, SIDEBAR_OPEN_EVENT } from '../utils/chat-shell-sidebar.ts'
@@ -9,7 +9,7 @@ import { trapTab } from '../utils/modal-focus.ts'
 import type { ConversationSummary } from '../utils/chat-types.ts'
 import {
   CONVERSATION_UPSERT_EVENT, conversationLabel, dispatchConversationUpsert,
-  NEW_CHAT_EVENT, upsertConversationList, type ConversationUpsertDetail,
+  isSamePath, NEW_CHAT_EVENT, upsertConversationList, type ConversationUpsertDetail,
 } from '../utils/new-chat.ts'
 import {
   sidebarBackdropStyle, sidebarConversationsStyle, sidebarFooterNavStyle, sidebarHeaderActionsStyle,
@@ -26,6 +26,7 @@ import { SidebarCta } from './chat-shell/sidebar-cta.tsx'
 import { SidebarNavItem, type ShellNavItem } from './chat-shell/sidebar-nav-item.tsx'
 import { SidebarResize } from './chat-shell/sidebar-resize.tsx'
 import { Menu } from './primitives/menu.tsx'
+import { ConfirmDialog } from './primitives/confirm-dialog.tsx'
 import { Dialog } from './primitives/dialog.tsx'
 import { Tooltip } from './primitives/tooltip.tsx'
 
@@ -78,6 +79,9 @@ export const ChatSidebar = clientEntry(import.meta.url, function ChatSidebar(han
     let appliedConversations = handle.props.conversations
     let editingId: string | null = null
     let renameInputEl: HTMLInputElement | null = null
+    let renameDraft = ''
+    let renameErrorId: string | null = null
+    let doubleClickRenames = false
     let track: HTMLDivElement | undefined
     let mobile = false
     let drawer = false
@@ -87,6 +91,8 @@ export const ChatSidebar = clientEntry(import.meta.url, function ChatSidebar(han
     let helpOpener: HTMLElement | null = null
     let signOutForm: HTMLFormElement | undefined
     let accountTrigger: HTMLElement | null = null
+    let menuTrigger: HTMLElement | null = null
+    let deleting: { row: ConversationSummary; trigger: HTMLElement } | null = null
 
     function commit(next: SidebarPref) {
       pref = next
@@ -105,44 +111,89 @@ export const ChatSidebar = clientEntry(import.meta.url, function ChatSidebar(han
       else drawerOpener?.focus()
     }
 
-    function startRename(id: string) {
+    function rowLink(id: string) {
+      return track?.querySelector<HTMLElement>(`[data-sidebar-item][href="${shellChatHref(id)}"]`)
+    }
+
+    function onRowClick(event: MouseEvent, link: HTMLAnchorElement, active: boolean) {
+      let modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+      let isOpenChat = active && !modified && isSamePath(window.location.href, link.href)
+      // The first click decides: it may navigate and make this row active before dblclick fires.
+      if (event.detail < 2) doubleClickRenames = isOpenChat
+      if (isOpenChat || (event.detail > 1 && !modified)) event.preventDefault()
+      if (isOpenChat && drawer) setDrawer(false)
+    }
+
+    function openRename(id: string, draft: string, failed = false) {
       editingId = id
+      renameDraft = draft
+      renameErrorId = failed ? id : null
       handle.update()
-      handle.queueTask(() => { renameInputEl?.focus(); renameInputEl?.select() })
+      handle.queueTask(() => {
+        renameInputEl?.focus()
+        renameInputEl?.setSelectionRange(failed ? draft.length : 0, draft.length)
+      })
+    }
+
+    function cancelRename() {
+      editingId = null
+      renameErrorId = null
+      handle.update()
     }
 
     function commitRename(id: string, rawTitle: string) {
       if (editingId !== id) return
+      cancelRename()
       let row = conversations.find((item) => item.id === id)
-      if (!row) {
-        editingId = null
-        handle.update()
-        return
-      }
       let title = rawTitle.trim()
-      if (!title || title === (row.title ?? '').trim()) {
-        // Empty → cancel (BFF 400s on blank anyway); unchanged → exit without PATCH.
-        editingId = null
-        handle.update()
-        return
-      }
+      // Empty → cancel (BFF 400s on blank anyway); unchanged → exit without PATCH.
+      if (!row || !title || title === (row.title ?? '').trim()) return
       let previous = { ...row }
-      editingId = null
       let renamed = { ...row, title, title_source: 'manual' }
-      dispatchConversationUpsert({ conversation: renamed, activate: false })
+      dispatchConversationUpsert({ conversation: renamed, activate: false, position: 'keep' })
       fetch(routes.chat.rename.href({ conversationId: id }), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title }),
         credentials: 'same-origin',
       }).then((response) => {
-        if (response.ok) return
+        if (response.status === 404) return removeConversation(id)
+        // An expired session redirects to the login page, which fetch reports as ok.
+        if (response.ok && !response.redirected) return
         throw new Error(`rename failed: ${response.status}`)
       }).catch(() => {
-        if (conversations.find((item) => item.id === id) === renamed) {
-          dispatchConversationUpsert({ conversation: previous, activate: false })
-        }
+        let current = conversations.find((item) => item.id === id)
+        if (!current) return
+        if (current === renamed) dispatchConversationUpsert({ conversation: previous, activate: false, position: 'keep' })
+        // A newer rename of this chat owns the row now.
+        else if (current.title !== previous.title) return
+        if (editingId === null) return openRename(id, rawTitle, true)
+        renameErrorId = id
+        handle.update()
       })
+    }
+
+    async function requestDelete(id: string) {
+      let response = await fetch(routes.chat.delete.href({ conversationId: id }), {
+        method: 'DELETE', credentials: 'same-origin',
+      }).catch(() => null)
+      // 404 means it is already gone, so the row goes either way.
+      if (response?.ok || response?.status === 404) return
+      throw new Error('Could not delete the chat. Try again.')
+    }
+
+    function removeConversation(id: string) {
+      let index = conversations.findIndex((item) => item.id === id)
+      let neighbour = conversations[index + 1] ?? conversations[index - 1]
+      conversations = conversations.filter((item) => item.id !== id)
+      let wasOpen = activeConversationId === id
+      if (wasOpen) activeConversationId = null
+      handle.update()
+      handle.queueTask(() => {
+        let target = neighbour && rowLink(neighbour.id)
+        ;(target ?? track?.querySelector<HTMLElement>('[data-sidebar-nav] a, [data-sidebar-nav] button'))?.focus()
+      })
+      if (wasOpen) void navigate(routes.home.href())
     }
 
 
@@ -169,15 +220,13 @@ export const ChatSidebar = clientEntry(import.meta.url, function ChatSidebar(han
         let detail = (event as CustomEvent<ConversationUpsertDetail>).detail
         if (!detail?.conversation?.id) return
         if (detail.activate !== false) activeConversationId = detail.conversation.id
-        conversations = upsertConversationList(conversations, detail.conversation)
+        conversations = upsertConversationList(conversations, detail.conversation, detail.position)
         handle.update()
       }, listen)
       window.addEventListener('keydown', event => {
-        if (event.defaultPrevented || searchOpener || settingsOpener || helpOpener) return
-        if (event.key === 'Escape' && editingId !== null) {
-          editingId = null
-          handle.update()
-        } else if (drawer && event.key === 'Escape') {
+        if (event.defaultPrevented || searchOpener || settingsOpener || helpOpener || deleting) return
+        if (event.key === 'Escape' && editingId !== null) cancelRename()
+        else if (drawer && event.key === 'Escape') {
           event.preventDefault()
           setDrawer(false)
         } else if (drawer && track) trapTab(event, track)
@@ -203,6 +252,7 @@ export const ChatSidebar = clientEntry(import.meta.url, function ChatSidebar(han
       let isOpen = mobile ? drawer : !compact
       let displayName = accountDisplayName(userName, userEmail)
       let searchCanOpen = authenticated && conversations.length > 0
+      let deleteId = deleting?.row.id
       function openSearch(event: MouseEvent) {
         searchOpener = event.currentTarget as HTMLElement
         handle.update()
@@ -224,7 +274,7 @@ export const ChatSidebar = clientEntry(import.meta.url, function ChatSidebar(han
             <div data-collapsed={String(compact)} mix={sidebarHeaderStyle}>
               <a href={routes.home.href()} aria-label="Home" data-sidebar-logo=""
                 className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-oai-md px-oai-4 text-oai-text-primary focus-visible:outline-2 focus-visible:outline-oai-accent-blue">
-                <TenshoSvg animated={false} className="h-auto w-24 shrink-0" />
+                <TenshoSvg respectReducedMotion className="h-auto w-24 shrink-0" />
               </a>
               <div data-collapsed={String(compact)} mix={sidebarHeaderActionsStyle}>
                 <Tooltip id="sidebar-toggle-help" label={isOpen ? 'Close sidebar' : 'Open sidebar'}
@@ -245,29 +295,52 @@ export const ChatSidebar = clientEntry(import.meta.url, function ChatSidebar(han
             <nav data-sidebar-nav="" data-lenis-prevent="" aria-label={SHELL_COPY.conversations}
               inert={compact} data-sidebar-label="" data-collapsed={String(!searchCanOpen)} className="hide-scrollbar sidebar-recents-fade" mix={[sidebarConversationsStyle, ref(observeRecentScroll)]}>
               <p mix={sidebarSectionLabelStyle}>{SHELL_COPY.conversations}</p>
-              {conversations.map(row => {
+              {conversations.flatMap(row => {
                 let label = conversationLabel(row)
                 let active = activeConversationId === row.id && activeNav === 'chat'
-                return <div key={row.id} className="group/row relative shrink-0">
+                let editing = editingId === row.id
+                let failed = renameErrorId === row.id
+                let counting = renameDraft.length >= 180
+                return [<div key={row.id} data-editing={editing ? 'true' : undefined} className="group/row relative shrink-0">
                   <a href={shellChatHref(row.id)} data-sidebar-item="" aria-current={active ? 'page' : undefined}
-                    aria-label={label} title={label} className="pe-10!"
-                    mix={[sidebarItemStyle, on('dblclick', () => startRename(row.id))]}>
+                    aria-label={label} title={label} className="pe-10!" aria-hidden={editing ? 'true' : undefined} tabIndex={editing ? -1 : undefined}
+                    mix={[sidebarItemStyle, on('click', event => onRowClick(event, event.currentTarget, active)),
+                      on('dblclick', () => { if (doubleClickRenames) openRename(row.id, row.title ?? '') })]}>
                     <span data-sidebar-label="" mix={sidebarItemLabelStyle}>{label}</span>
                   </a>
-                  {editingId === row.id ? <input type="text" defaultValue={row.title ?? ''} maxLength={200}
-                    aria-label="Rename conversation" className="absolute inset-y-0 start-0 end-9"
-                    mix={[sidebarItemRenameInputStyle, ref(node => { renameInputEl = node }),
-                      on('keydown', event => {
-                        if (event.key === 'Escape') { editingId = null; handle.update() }
-                        if (event.key === 'Enter') commitRename(row.id, event.currentTarget.value)
-                      }), on('blur', event => commitRename(row.id, event.currentTarget.value))]} />
-                    : <div className="absolute inset-y-0 end-0 flex items-center pointer-fine:opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 any-pointer-coarse:opacity-100">
-                      <Menu id={'conversation-menu-' + row.id} label={'Actions for ' + label}
-                        triggerContent={<Icon name="DotsHorizontal" size={18} />}
-                        triggerClassName="grid size-9 place-items-center rounded-oai-md hover:bg-oai-bg-tertiary"
-                        items={[{ label: 'Rename', onSelect: () => startRename(row.id) }]} />
-                    </div>}
-                </div>
+                  {editing ? <>
+                    <input type="text" defaultValue={renameDraft} maxLength={200} aria-label={`Rename chat "${label}"`}
+                      aria-describedby={`rename-hint-${row.id}${failed ? ` rename-error-${row.id}` : ''}`}
+                      data-counting={counting ? 'true' : undefined}
+                      className={`absolute inset-0 ${active ? 'bg-oai-bg-secondary' : 'bg-oai-bg-primary'}`}
+                      mix={[sidebarItemRenameInputStyle, ref(node => { renameInputEl = node }),
+                        on('input', event => { renameDraft = event.currentTarget.value; renameErrorId = null; handle.update() }),
+                        on('keydown', event => {
+                          if (event.key !== 'Enter' && event.key !== 'Escape') return
+                          event.preventDefault()
+                          event.stopPropagation()
+                          if (event.key === 'Enter') commitRename(row.id, event.currentTarget.value)
+                          else cancelRename()
+                          handle.queueTask(() => rowLink(row.id)?.focus())
+                        }), on('blur', event => commitRename(row.id, event.currentTarget.value))]} />
+                    <span id={`rename-hint-${row.id}`} className="sr-only">Enter to save, Escape to cancel</span>
+                    <span aria-live="polite" className="pointer-events-none absolute inset-y-0 end-2.5 flex items-center text-oai-web-caption text-oai-text-secondary">
+                      {counting ? `${renameDraft.length}/200` : ''}
+                    </span>
+                  </> : null}
+                  <div className="group-data-editing/row:invisible absolute inset-y-0 end-0 flex items-center pointer-fine:opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 any-pointer-coarse:opacity-100">
+                    <Menu id={'conversation-menu-' + row.id} label={'Actions for ' + label}
+                      triggerContent={<Icon name="DotsHorizontal" size={18} />}
+                      triggerClassName="grid size-9 place-items-center rounded-oai-md hover:bg-oai-bg-tertiary"
+                      onOpen={(trigger) => { menuTrigger = trigger }}
+                      panelClassName="w-[min(245px,calc(100vw-16px))]"
+                      items={[{ label: 'Rename', icon: <Icon name="Pencil" size={18} />, onSelect: () => openRename(row.id, row.title ?? '') }, {
+                        label: 'Delete', icon: <Icon name="Trash" size={18} />, separatorBefore: true, destructive: true,
+                        onSelect: () => { deleting = { row, trigger: menuTrigger ?? track! }; handle.update() },
+                      }]} />
+                  </div>
+                </div>, failed ? <p key={`${row.id}-error`} id={`rename-error-${row.id}`} role="alert"
+                  className="shrink-0 px-2.5 py-oai-2 text-oai-web-caption text-oai-danger">Couldn't rename this chat. Try again.</p> : null]
               })}
             </nav>
             <div mix={sidebarSpacerStyle} />
@@ -286,10 +359,10 @@ export const ChatSidebar = clientEntry(import.meta.url, function ChatSidebar(han
                   <span data-sidebar-label="" className="min-w-0 truncate">{displayName}</span></>}
                 headerContent={<>{accountAvatar(userName, userEmail, userProfileImageUrl)}<span>{displayName}</span></>}
                 items={[
-                  { label: SHELL_COPY.profile, href: routes.profile.edit.href(), icon: <Icon name="User" size={20} /> },
-                  { label: SHELL_COPY.settings, icon: <Icon name="Settings" size={20} />, onSelect: () => { settingsOpener = accountTrigger; handle.update() } },
-                  { label: SHELL_COPY.help, icon: <Icon name="CircleQuestion" size={20} />, chevron: true, separatorBefore: true, onSelect: () => { helpOpener = accountTrigger; handle.update() } },
-                  { label: SHELL_COPY.logOut, icon: <Icon name="Logout" size={20} />, onSelect: () => signOutForm?.requestSubmit() },
+                  { label: SHELL_COPY.profile, href: routes.profile.edit.href(), icon: <Icon name="User" size={18} /> },
+                  { label: SHELL_COPY.settings, icon: <Icon name="Settings" size={18} />, onSelect: () => { settingsOpener = accountTrigger; handle.update() } },
+                  { label: SHELL_COPY.help, icon: <Icon name="CircleQuestion" size={18} />, chevron: true, separatorBefore: true, onSelect: () => { helpOpener = accountTrigger; handle.update() } },
+                  { label: SHELL_COPY.logOut, icon: <Icon name="Logout" size={18} />, onSelect: () => signOutForm?.requestSubmit() },
                 ]} />
             </div>
           </aside>
@@ -297,6 +370,11 @@ export const ChatSidebar = clientEntry(import.meta.url, function ChatSidebar(han
         </div>
         {searchOpener && authenticated ? <ConversationSearchModal conversations={conversations}
           opener={searchOpener} onClose={() => { searchOpener = null; handle.update() }} /> : null}
+        {deleting ? <ConfirmDialog title="Delete chat?" cancelLabel="Cancel" confirmLabel="Delete"
+          description={`"${conversationLabel(deleting.row)}" and its messages, SPJ draft and generated files will be permanently deleted. Uploaded files stay in the Library.`}
+          trigger={deleting.trigger} submit={() => requestDelete(deleteId!)}
+          confirm={() => removeConversation(deleteId!)}
+          dismiss={() => { deleting = null; handle.update() }} /> : null}
         {settingsOpener && authenticated ? <SettingsModal userRole={props.userRole === 'admin' ? 'admin' : 'user'}
           userName={userName} userEmail={userEmail} opener={settingsOpener}
           onClose={() => { settingsOpener = null; handle.update() }} /> : null}

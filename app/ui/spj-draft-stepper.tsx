@@ -11,7 +11,7 @@ import { buildSavePayload, computeLocalTotal } from '../utils/spj-form-state.ts'
 import type { SpjEvidence, SpjPhotoGroup } from '../utils/spj-photo-roles.ts'
 import type { ChatMessage } from '../utils/chat-types.ts'
 import type { SpjDetails } from './spj-package-fields.tsx'
-import type { SpjDraftSerializable, SpjLineItem } from './spj-review-panel.tsx'
+import type { SpjDraftSerializable, SpjLineItem, SpjLineProposal } from './spj-review-panel.tsx'
 import { Icon } from './icons.tsx'
 import { spjConfirmedBanner } from './spj-confirmed-banner.tsx'
 import {
@@ -36,6 +36,7 @@ import { blanksHint, revealStep, wizardKeydown } from './spj-wizard-navigation.t
 import { generateGate, showMissingList } from './spj-wizard-generate.ts'
 import { lineActions } from './spj-wizard-lines.ts'
 import { photoActions } from './spj-wizard-photo-actions.ts'
+import { lineInputId, lineValueErrors, reextractWizardDraft, serverLineError, storeActions } from './spj-wizard-stores.ts'
 
 export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
   let initializedId = ''
@@ -54,12 +55,14 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
   let roles: Record<string, string> = {}
   let groups: SpjPhotoGroup[] = []
   let notes: Record<string, string> = {}
+  let lineProposals: SpjLineProposal[] = []
   let busy = false
   let saving: Promise<void> | null = null
   let uploading = 0
   let initialPayload = ''
   let confirmingClose = false
-  let confirmation: { title: string; description: string; trigger: HTMLElement; confirm: () => void } | null = null
+  let confirmation: { title: string; description: string; trigger: HTMLElement; confirm: () => void
+    submit?: () => Promise<void>; confirmLabel?: string } | null = null
   let excludedLine: number | null = null
   let closeDestination: string | undefined
   let cancelButton: HTMLButtonElement | null = null
@@ -76,7 +79,7 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
     hint = ''
     revision = draft.revision
     savedStatus = ''
-    ;({ details, suggestedSlots, lines, evidence, selected, roles, groups, notes } = wizardStateFromDraft(draft))
+    ;({ details, suggestedSlots, lines, evidence, selected, roles, groups, notes, lineProposals } = wizardStateFromDraft(draft))
     notice = null
     confirmingClose = false
     confirmation = null
@@ -170,10 +173,50 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
   function previous() {
     go(step - 1)
   }
-  function askToRemove(title: string, description: string, trigger: HTMLElement, confirm: () => void) {
-    confirmation = { title, description, trigger, confirm }
+  function askToRemove(title: string, description: string, trigger: HTMLElement, confirm: () => void, submit?: () => Promise<void>) {
+    confirmation = { title, description, trigger, confirm, submit, confirmLabel: submit ? 'Baca ulang' : undefined }
     handle.update()
   }
+  // Out-of-range qty/price (client check or server 422): mark that row's input, then bring it into view.
+  function showLineError(id: string, message: string) {
+    errors[id] = message
+    flagged.add(2)
+    const from = step
+    step = 2
+    handle.update()
+    handle.queueTask(() => {
+      if (from !== 2) revealStep(dialogEl, from, 2)
+      const field = document.getElementById(id)
+      field?.scrollIntoView?.({ block: 'center' })
+      field?.focus()
+    })
+  }
+  const storeAction = storeActions({
+    details: () => details, groups: () => groups, lines: () => lines,
+    set: (patch) => { ({ details = details, groups = groups, lines = lines } = patch) },
+    busy: () => busy, dialog: () => dialogEl, ask: askToRemove,
+    update: () => handle.update(), queueTask: (task) => handle.queueTask(task), save: () => void saveDraft(),
+    reextract: async () => {
+      const draft = handle.props.draft
+      if (!draft) return
+      if (saving) await saving
+      await saveDraft() // a pending edit must reach the server before its revision is used
+      if (notice) throw new Error(notice)
+      busy = true
+      handle.update()
+      try {
+        const next = await reextractWizardDraft(draft.id, revision, handle.signal)
+        ;({ details, suggestedSlots, lines, evidence, selected, roles, groups, notes, lineProposals } = wizardStateFromDraft(next))
+        revision = next.revision
+        errors = {}
+        initialPayload = JSON.stringify(savePayload(next))
+        savedStatus = 'Tersimpan'
+      } finally {
+        busy = false
+        if (!handle.signal.aborted) handle.update()
+      }
+    },
+  })
   const lineAction = lineActions({
     lines: () => lines, busy: () => busy, draftKey: () => initializedId, hasDraft: () => !!handle.props.draft,
     dialog: () => dialogEl, setExcluded: (index) => { excludedLine = index }, clearError, ask: askToRemove,
@@ -181,10 +224,17 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
   })
 
   async function persist(draft: SpjDraftSerializable, payload: ReturnType<typeof savePayload>) {
+    const [invalid] = Object.entries(lineValueErrors(lines))
+    if (invalid) {
+      showLineError(...invalid)
+      return false
+    }
     const sent = structuredClone(payload)
     const result = await saveWizardDraft(draft.id, sent, handle.signal)
     if (result.error) {
-      notice = result.error
+      const row = serverLineError(result.error)
+      if (row) showLineError(row.id, row.message)
+      else notice = result.error
       return false
     }
     revision = result.revision ?? revision
@@ -318,8 +368,13 @@ export function SpjDraftStepper(handle: Handle<SpjDraftStepperProps>) {
                 handle.update()
               },
             }) : null}
-            {step === 2 ? wizardStores({ details, groups, suggestedSlots, errors, invalidProps, lines, selected, currency, busy,
-              edit: lineAction.edit, remove: lineAction.remove, restore: lineAction.restore, add: lineAction.add,
+            {step === 2 ? wizardStores({ details, groups, suggestedSlots, errors, invalidProps, lines, selected, currency, busy, lineProposals,
+              edit: (index, patch) => {
+                for (const key of ['qty', 'unit_price'] as const) if (key in patch) clearError(lineInputId(index, key))
+                lineAction.edit(index, patch)
+              },
+              remove: lineAction.remove, restore: lineAction.restore, add: lineAction.add,
+              move: storeAction.move, removeStore: storeAction.remove, addStore: storeAction.add, reextract: storeAction.reextract,
               editHeader: (index, key, value) => {
                 if (key !== 'vendor') details[index] = { ...details[index], [key]: value }
                 if (key === 'vendor' || key === 'date') groups = groups.map((group, position) =>

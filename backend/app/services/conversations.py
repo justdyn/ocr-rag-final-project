@@ -6,15 +6,17 @@ No schema migration — uses existing ``conversation`` / ``message`` tables.
 
 from __future__ import annotations
 
-import time
 
-from sqlalchemy import select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.conversation import Conversation
 from app.models.knowledge import Knowledge
 from app.models.message import Message
-from app.services.spj_outputs import outputs_by_message
+from app.models.spj_draft import SpjDraft
+from app.models.spj_output import SpjOutput
+from app.models.user_memory import UserMemory
+from app.services.spj_outputs import outputs_by_message, remove_output_dirs
 from app.schemas.chat import (
     ConversationSummary,
     KnowledgeConversationItem,
@@ -166,10 +168,50 @@ async def update_conversation(
         return None
     convo.title = title
     convo.title_source = "manual"
-    convo.updated_at = int(time.time())
     await db.commit()
     await db.refresh(convo)
     return ConversationSummary.model_validate(convo)
+
+
+async def delete_conversation(
+    db: AsyncSession, *, user_id: str, conversation_id: str
+) -> bool:
+    """Owner-scoped hard delete of a chat, its messages, SPJ draft and outputs.
+
+    SQLite FKs are not enforced (no ``PRAGMA foreign_keys``), so children go
+    explicitly in FK-safe order. Uploaded files, knowledge, chunks and vectors
+    belong to the Library and stay. Output files are removed after the commit.
+    """
+    convo = await db.scalar(
+        select(Conversation).where(Conversation.id == conversation_id)
+    )
+    if convo is None or convo.user_id != user_id:
+        return False
+    message_ids = select(Message.id).where(Message.conversation_id == conversation_id)
+    await db.execute(
+        update(UserMemory)
+        .where(UserMemory.source_conversation_id == conversation_id)
+        .values(source_conversation_id=None)
+    )
+    await db.execute(
+        update(UserMemory)
+        .where(UserMemory.source_message_id.in_(message_ids))
+        .values(source_message_id=None)
+    )
+    owned_outputs = or_(
+        SpjOutput.conversation_id == conversation_id, SpjOutput.message_id.in_(message_ids)
+    )
+    purged = [
+        (row.draft_id, row.version)
+        for row in await db.execute(select(SpjOutput.draft_id, SpjOutput.version).where(owned_outputs))
+    ]
+    await db.execute(delete(SpjOutput).where(owned_outputs))
+    await db.execute(delete(SpjDraft).where(SpjDraft.conversation_id == conversation_id))
+    await db.execute(delete(Message).where(Message.conversation_id == conversation_id))
+    await db.execute(delete(Conversation).where(Conversation.id == conversation_id))
+    await db.commit()
+    remove_output_dirs(purged)
+    return True
 
 
 async def list_messages_for_conversation(

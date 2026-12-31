@@ -64,7 +64,7 @@ async def main() -> None:
         assert summary is not None
         assert summary.title == "My Manual Title"
         assert summary.title_source == "manual"
-        assert summary.updated_at > old
+        assert summary.updated_at == old
 
         row = await db.scalar(select(Conversation).where(Conversation.id == "c1"))
         assert row is not None
@@ -154,7 +154,7 @@ async def main() -> None:
     print("test_conversation_rename: OK")
 
 
-def test_conversation_rename() -> None:
+def test_rename_keeps_updated_at_so_recent_chats_do_not_reorder() -> None:
     asyncio.run(main())
 
 

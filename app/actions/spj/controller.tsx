@@ -10,6 +10,7 @@ import {
   getSpjDraft,
   openSpjDraft,
   patchSpjDraft,
+  reextractSpjDraft,
   suggestSpjRevision,
 } from '../../data/spj.ts'
 import { loadChatShellServerContext } from '../../data/shell-context.ts'
@@ -84,6 +85,17 @@ export default createController(routes.spj, {
         return Response.json(await suggestSpjRevision(auth, params.draftId, await request.json()))
       } catch (error) {
         return asErrorResponse(error, 'Usulan revisi gagal dimuat.')
+      }
+    },
+
+    async reextract({ session, params, request }) {
+      let auth = requireAuthFromSession(session, routes.home.href())
+      if (auth instanceof Response) return auth
+
+      try {
+        return Response.json(await reextractSpjDraft(auth, params.draftId, await request.json()))
+      } catch (error) {
+        return asErrorResponse(error, 'Nota gagal dibaca ulang.')
       }
     },
 

@@ -12,6 +12,7 @@ import random
 import statistics
 import subprocess
 import sys
+import time
 from datetime import date
 from hashlib import sha256
 from pathlib import Path
@@ -114,7 +115,8 @@ class OcrCache:
             inspect.getsource(ocr_image_language), inspect.getsource(ocr_image),
         ])
 
-    def read(self, image: Path, lang: str) -> str:
+    def read(self, image: Path, lang: str, recognizer=None) -> str:
+        """`lang` is the cache-key label; a custom recognizer must use a label no other recognizer uses."""
         image_bytes = image.read_bytes()
         key = cache_key(image_bytes, lang, self.version, self.preprocessing)
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -122,7 +124,7 @@ class OcrCache:
         try:
             return target.read_text(encoding="utf-8")
         except FileNotFoundError:
-            text = recognize(image_bytes, lang)
+            text = (recognizer or recognize)(image_bytes, lang)
             with NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
                                     dir=self.directory, delete=False) as temp:
                 temp.write(text)
@@ -140,20 +142,51 @@ def parse_languages(value: str) -> list[str]:
 
 
 def ocr_image_language(image: Image.Image, lang: str) -> str:
-    """Use the app provider for its default; mirror its Tesseract path for overrides."""
-    if lang == "eng":
-        return ocr_image(image).text
-    import pytesseract
-    from app.services.ocr.receipt import receipt_layout
+    """Language comparison on the pre-KF-03 path: no orientation fix, no preprocessing."""
+    return ocr_image(image, lang=lang, orientation=False, preprocess=False).text
 
-    pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT, lang=lang)
-    text = pytesseract.image_to_string(image, lang=lang) or ""
-    if receipt_layout(text):
-        try:
-            pytesseract.image_to_string(image, config="--psm 6", timeout=15, lang=lang)
-        except RuntimeError:
-            pass
-    return text
+
+# Ablation variants: None keeps the configured setting (OCR_LANG, default ind+eng).
+VARIANTS = {
+    "baseline": {"lang": "eng", "orientation": False, "preprocess": False},
+    "kf03": {"lang": None, "orientation": True, "preprocess": False},
+    "kf03_kf12": {"lang": None, "orientation": True, "preprocess": True},
+}
+MIN_VERIFIED_LABELS = 10
+
+
+def verified_labels(images: list[Path]) -> list[Path]:
+    """Images with a non-empty `.gt.txt` beside them. Drafts under tmp/ never count."""
+    return [image for image in images if (reference := image.parent / f"{image.name}.gt.txt").is_file()
+            and reference.read_text(encoding="utf-8-sig").strip()]
+
+
+def ablation(images: list[Path], variants: list[str]) -> dict[str, dict[str, float | int]]:
+    """CER/WER (whole-set, from summed edits) and mean wall ms per page for each variant."""
+    results = {}
+    for variant in variants:
+        total = {"char_edits": 0, "reference_chars": 0, "word_edits": 0, "reference_words": 0}
+        elapsed = []
+        for image in images:
+            reference = (image.parent / f"{image.name}.gt.txt").read_text(encoding="utf-8-sig")
+            with Image.open(image) as source:
+                prepared = ImageOps.exif_transpose(source).convert("RGB")
+            started = time.perf_counter()
+            text = ocr_image(prepared, **VARIANTS[variant]).text
+            elapsed.append((time.perf_counter() - started) * 1000)
+            for key, value in error_counts(reference, text).items():
+                total[key] += value
+        results[variant] = {"n": len(images), **error_rates(total),
+                            "ms_per_page": statistics.mean(elapsed) if elapsed else 0.0}
+    return results
+
+
+def ablation_table(results: dict[str, dict[str, float | int]]) -> str:
+    lines = ["| Variant    | n  | CER (%) | WER (%) | ms/page |", "|---|---:|---:|---:|---:|"]
+    for variant, row in results.items():
+        lines.append(f"| {variant} | {row['n']} | {row['cer'] * 100:.2f} | {row['wer'] * 100:.2f} | "
+                     f"{row['ms_per_page']:.0f} |")
+    return "\n".join(lines) + "\n"
 
 
 def compare_cer(rows: list[dict[str, object]], baseline: str = "eng") -> dict[str, dict[str, int | None]]:
@@ -221,6 +254,8 @@ def main() -> int:
     selection.add_argument("--list-unlabeled", action="store_true")
     selection.add_argument("--pick-pilot", type=int, metavar="N")
     selection.add_argument("--cache-pilot", action="store_true")
+    selection.add_argument("--variant", nargs="+", choices=tuple(VARIANTS), metavar="VARIANT",
+                           help="ablation KF-03/KF-12: baseline kf03 kf03_kf12")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--lang", type=parse_languages, default=["eng"],
                         help="daftar bahasa Tesseract dipisahkan koma (eng,ind,eng+ind)")
@@ -240,6 +275,27 @@ def main() -> int:
             print(f"Cache siap untuk gambar {index}/{len(selected)} dalam tiga bahasa.", flush=True)
         return 0
     images = image_files(population)
+    if args.variant:
+        labelled = verified_labels(images)
+        if len(labelled) < MIN_VERIFIED_LABELS:
+            print(f"Ablation ditolak: butuh minimal {MIN_VERIFIED_LABELS} label .gt.txt terverifikasi, "
+                  f"baru ada {len(labelled)}.")
+            return 2
+        results = ablation(labelled, list(dict.fromkeys(args.variant)))
+        metadata = _metadata()
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        (args.output_dir / "hasil-ocr-ablation.md").write_text(
+            "# Ablation OCR (KF-03 / KF-12)\n\n"
+            f"- Tanggal: {metadata['date']}\n- Tesseract: {metadata['tesseract']}; bahasa terpasang: "
+            f"{metadata['languages']}\n- Commit: {metadata['commit']}\n- Working tree: {metadata['working_tree']}\n"
+            "- baseline = eng tanpa koreksi orientasi dan pra-pemrosesan; kf03 = bahasa OCR_LANG + orientasi; "
+            "kf03_kf12 = kf03 + pra-pemrosesan citra (KF-12).\n"
+            "- CER/WER gabungan dari total suntingan setelah normalisasi spasi; ms/page = waktu dinding per gambar.\n\n"
+            + ablation_table(results),
+            encoding="utf-8",
+        )
+        print(f"{len(labelled)} gambar berlabel; hasil di {args.output_dir / 'hasil-ocr-ablation.md'}")
+        return 0
     if args.pick_pilot is not None:
         if not 1 <= args.pick_pilot <= len(images):
             parser.error("--pick-pilot harus antara 1 dan jumlah gambar")
