@@ -3,8 +3,9 @@
  * Remix 3 is not React — use framer-motion/dom `animate()` + @remix-run/ui/animation mixins,
  * not React `motion.*` components (those need a React runtime).
  */
-import { animate, animateMini } from 'framer-motion/dom'
+import { animate, animateMini, spring as motionSpring } from 'framer-motion/dom'
 import { animateEntrance, spring } from '@remix-run/ui/animation'
+import { ref } from 'remix/component'
 
 export { animate }
 
@@ -98,6 +99,90 @@ export const menuMotionRef: {
   current: (node, to, options) => animateMini(node, to, options),
 }
 
+type Keyframes = Record<string, string[] | number[]>
+type SpringTiming = { duration: number; easing: string }
+
+/** Call once per spring, at module load: sampling the curve costs milliseconds on a slow phone. */
+export function springTiming(feel: { stiffness: number; damping: number }): SpringTiming {
+  let [duration, ...easing] = motionSpring({ keyframes: [0, 1], ...feel }).toString().split(' ')
+  return { duration: parseFloat(duration!), easing: easing.join(' ') }
+}
+
+/** Node-test seam for the glass chrome springs. */
+export const springRef: {
+  current: (node: HTMLElement, keyframes: Keyframes, timing: SpringTiming) =>
+    { cancel(): void; then(onFinish: () => void): unknown }
+} = {
+  // One native animation per element; `animateMini` starts one per property and resamples the spring for each.
+  // Safari below 17.2 throws on a `linear()` easing, so ask first.
+  current: (node, keyframes, { duration, easing }) => {
+    let run = node.animate(keyframes as PropertyIndexedKeyframes, {
+      duration,
+      easing: CSS.supports('animation-timing-function', 'linear(0, 1)') ? easing : 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'both',
+    })
+    return {
+      cancel: () => run.cancel(),
+      then: (onFinish) => { run.onfinish = () => { onFinish(); run.cancel() } },
+    }
+  },
+}
+
+/**
+ * Runs springs together. The first pose is held while the render that caused the change paints; the
+ * springs start two frames later, so its long task cannot eat their frames.
+ * Returns a stop function; finishing or stopping clears every inline style they wrote.
+ */
+export function runSprings(steps: [HTMLElement, Keyframes][], timing: SpringTiming, onEnd?: () => void): () => void {
+  if (prefersReducedMotion()) return () => {}
+  let left = steps.length
+  let springs = steps.map(([node, keyframes]) => {
+    let live = true
+    let run: ReturnType<typeof springRef.current> | undefined
+    let names = Object.keys(keyframes).map((name) => [name, name === 'clipPath' ? 'clip-path' : name] as const)
+    let clear = () => {
+      if (!live) return
+      live = false
+      for (let [, property] of names) node.style.removeProperty(property)
+      if (--left === 0) onEnd?.()
+    }
+    for (let [name, property] of names) node.style.setProperty(property, String(keyframes[name]![0]))
+    return {
+      start() {
+        run = springRef.current(node, keyframes, timing)
+        run.then(clear)
+      },
+      stop() {
+        if (!live) return
+        try { run?.cancel() } finally { clear() }
+      },
+    }
+  })
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => { for (let spring of springs) spring.start() })
+  })
+  return () => {
+    cancelAnimationFrame(frame)
+    for (let spring of springs) spring.stop()
+  }
+}
+
+/** CSS press transition: Remix's `snappy` spring as a linear() easing. */
+export const pressSpring = spring.transition('transform', 'snappy')
+
+/** Marks a button `data-pressed` for pointer, Enter and Space; CSS owns the scale and rim. */
+export function pressFeedback() {
+  return ref((node: HTMLElement, signal) => {
+    let press = () => { node.dataset.pressed = 'true' }
+    let release = () => { delete node.dataset.pressed }
+    node.addEventListener('pointerdown', press, { signal })
+    node.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') press() }, { signal })
+    for (let type of ['pointerup', 'pointercancel', 'pointerleave', 'blur']) node.addEventListener(type, release, { signal })
+    // Sending disables the button mid-press, so its own keyup never fires.
+    document.addEventListener('keyup', release, { signal })
+  })
+}
+
 export function animateScrollBottom(el: HTMLElement): void {
   if (prefersReducedMotion()) {
     el.scrollTop = el.scrollHeight
@@ -147,12 +232,6 @@ export function animateGeneratingDots(dots: HTMLElement[], active: boolean): voi
       },
     ),
   )
-}
-
-/** Short press scale via framer-motion/dom. */
-export function animatePress(el: Element): void {
-  if (prefersReducedMotion()) return
-  animate(el, { scale: [1, 0.96, 1] }, { duration: 0.1 })
 }
 
 /**

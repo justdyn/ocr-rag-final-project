@@ -30,6 +30,11 @@
   --color-oai-border-light: #0d0d0d0d;
   --color-oai-border-heavy: #0d0d0d26;
   --color-oai-control-border: #767676;
+  --color-oai-glass: rgb(255 255 255 / .72);
+  --color-oai-glass-strong: rgb(255 255 255 / .86);
+  --color-oai-glass-edge: rgb(13 13 13 / .08);
+  --color-oai-glass-light: rgb(255 255 255 / .9);
+  --blur-oai-glass: 12px;
   --color-oai-black-primary: #0d0d0d;
   --color-oai-interactive: var(--color-oai-black-primary);
   --color-oai-accent-blue: #0285ff;
@@ -191,6 +196,10 @@
   --color-oai-border: #ffffff26;
   --color-oai-border-heavy: rgb(255 255 255 / 20%);
   --color-oai-control-border: #afafaf;
+  --color-oai-glass: rgb(33 33 33 / .72);
+  --color-oai-glass-strong: rgb(33 33 33 / .86);
+  --color-oai-glass-edge: rgb(255 255 255 / .12);
+  --color-oai-glass-light: rgb(255 255 255 / .18);
   --color-oai-interactive: #f3f3f3;
   --color-oai-interactive-hover: #ededed;
   --color-oai-interactive-active: #dcdcdc;
@@ -223,20 +232,52 @@ html:has([data-attachment-preview]:popover-open) {
 }
 
 /* The controls keep the same finish while scroll position adjusts the dock backdrop. */
-@media (forced-colors: none) {
-  [data-composer-dock][data-empty="false"] .chat-scroll-glass {
-    --chat-glass-fill: rgb(255 255 255 / .86);
-    background-image: linear-gradient(165deg, rgb(250 252 255 / .85), rgb(222 231 244 / .68));
-    --chat-glass-shadow:
-      inset 0 1px 0 rgb(255 255 255 / .95),
-      0 0 0 1px rgb(37 53 80 / .10),
-      0 4px 14px rgb(37 53 80 / .12);
-
-    @media (prefers-reduced-transparency: reduce) {
-      --chat-glass-fill: var(--color-oai-bg-primary);
-      --chat-glass-shadow: 0 0 transparent;
-      background-image: none;
+/* Liquid Glass surface behind a control's content. Solid unless the browser can blur. */
+.oai-glass {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--color-oai-bg-primary);
+  box-shadow: inset 0 0 0 1px var(--color-oai-border), var(--oai-glass-lift, 0 0 transparent);
+}
+@media (width >= 640px) {
+  [data-composer], button[data-glass] { --oai-glass-lift: var(--shadow-oai-01); }
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  @media (forced-colors: none) {
+    .oai-glass {
+      background: var(--color-oai-glass);
+      box-shadow: inset 0 0 0 1px var(--color-oai-glass-edge), inset 0 1px 0 var(--color-oai-glass-light), var(--oai-glass-lift, 0 0 transparent);
+      -webkit-backdrop-filter: blur(var(--blur-oai-glass)) saturate(1.8);
+      backdrop-filter: blur(var(--blur-oai-glass)) saturate(1.8);
     }
+    /* Press, focus and the empty state: lifts the tint to glass-strong and doubles the rim. */
+    .oai-glass::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: color-mix(in srgb, var(--color-oai-glass-strong) 58%, transparent);
+      box-shadow: inset 0 0 0 1px var(--color-oai-glass-edge), inset 0 1px 0 var(--color-oai-glass-light);
+      opacity: 0;
+      transition: opacity 150ms var(--ease-out);
+    }
+    [data-glass]:has(> [data-pressed]) > .oai-glass::after,
+    button[data-glass][data-pressed] > .oai-glass::after,
+    a[data-glass][data-pressed] > .oai-glass::after,
+    [data-composer]:focus-within > .oai-glass::after,
+    [data-composer-dock][data-empty="true"] .oai-glass::after { opacity: 1; }
+    @media (hover: hover) { :is(a, button)[data-glass]:hover > .oai-glass::after { opacity: 1; } }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .oai-glass {
+      background: var(--color-oai-bg-primary);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    .oai-glass::after { content: none; }
   }
 }
 

@@ -202,7 +202,7 @@ describe('chat shell — viewport-bound layout contract', () => {
     )
     assert.match(
       dockBase,
-      /(padding:\s*0(px)?\s+0(px)?\s+20px|padding-bottom:\s*20px)/,
+      /--dock-inset:\s*20px;\s*padding:\s*0 0 var\(--dock-inset\)/,
       `base dock keeps a 20px bottom inset so the composer is not cramped, got: ${dockBase}`,
     )
     dockView.cleanup()
@@ -273,105 +273,73 @@ describe('chat shell — viewport-bound layout contract', () => {
     assert.match(dockText, /inset-block:\s*-24px 0/)
     assert.match(dockText, /background:\s*radial-gradient[\s\S]*linear-gradient/)
     assert.match(dockText, /mask-image:\s*linear-gradient\(to right, transparent/)
-    assert.match(dockText, /max-width:\s*768px/)
+    // 15px past the 768px column each side, so the feathered edges never uncover text.
+    assert.match(dockText, /max-width:\s*798px/)
     assert.match(dockText, /pointer-events:\s*none/)
     dockView.cleanup()
   })
 
-  it('composer pill keeps its solid white fill independent of scroll', async () => {
+  it('composer pill leaves its fill to the glass surface, independent of scroll', async () => {
     let { composerPillStyle } = await import('./styles/chat-shell/composer-styles.ts')
     let view = render(<div mix={composerPillStyle} />)
     let pill = view.$('div')
     assert.ok(pill, 'pill element exists')
     let text = joinedRuleText(pill)
+    assert.match(text, /isolation:\s*isolate/, 'the surface stacks inside the pill, above the dissolve')
+    assert.match(text, /background:\s*transparent/, `the surface owns the fill, got: ${text}`)
+    assert.match(text, /border-radius:\s*28px/, `one radius for both heights, got: ${text}`)
     assert.doesNotMatch(
       text,
-      /backdrop-filter/,
-      `pill must not backdrop-sample the scroller (CV-6 stable frost), got: ${text}`,
+      /backdrop-filter|box-shadow|9999px|--chat-dock-depth/,
+      `material lives on the surface and never follows scroll (CV-6), got: ${text}`,
     )
-    assert.match(
-      text,
-      /background-color:\s*var\(--color-oai-bg-primary\)/,
-      `pill uses the specified white surface, got: ${text}`,
-    )
-    assert.match(text, /border:\s*1px solid var\(--color-oai-border\)/)
-    assert.match(text, /box-shadow:\s*var\(--shadow-oai-01\)/)
     view.cleanup()
   })
 
-  it('chat glass chrome — solid page-color chips, no border/shadow, hover pinned, flat base hover intact', async () => {
-    let { headerSidebarOpenStyle, modelSelectorStyle } = await import(
+  it('chat glass chrome — transparent controls inside one glass capsule, flat base hover intact', async () => {
+    let { headerLeadingStyle, headerSidebarOpenStyle, modelSelectorStyle } = await import(
       './styles/chat-shell/main-styles.ts'
     )
     for (let style of [headerSidebarOpenStyle, modelSelectorStyle]) {
       let view = render(<button mix={style} data-glass="true" />)
       let chip = view.$('button')
-      assert.ok(chip, 'chip element exists')
+      assert.ok(chip, 'control element exists')
       let text = joinedRuleText(chip)
       let glassAt = text.indexOf('data-glass="true"]')
       assert.ok(
         glassAt !== -1,
         `glass rules must be gated behind [data-glass="true"], got: ${text}`,
       )
-      let base = text.slice(0, glassAt)
       assert.match(
-        base,
+        text.slice(0, glassAt),
         /&:hover[\s\S]*?background:\s*var\(--color-oai-bg-tertiary\)/,
-        `non-glass (library) flat hover preserved, got: ${base}`,
+        `non-glass flat hover preserved, got: ${text}`,
       )
       let glass = text.slice(glassAt)
       assert.match(
         glass,
-        /data-glass="true"\][\s\S]{0,120}?background:\s*var\(--color-oai-bg-primary\)/,
-        `idle chip is opaque page color (--color-oai-bg-primary), got: ${glass}`,
-      )
-      assert.match(
-        glass,
-        /:hover[\s\S]{0,120}?background:\s*var\(--color-oai-bg-primary\)/,
-        `glass hover stays pinned to page color (no surface flip), got: ${glass}`,
-      )
-      assert.match(
-        glass,
-        /:focus-visible[\s\S]{0,120}?background:\s*var\(--color-oai-bg-primary\)/,
-        `glass focus stays pinned to page color, got: ${glass}`,
+        /:hover, &:focus-visible[\s\S]{0,60}?background:\s*transparent/,
+        `the capsule surface is the only fill, got: ${glass}`,
       )
       assert.doesNotMatch(
         glass,
-        /rgba\(255,\s*255,\s*255,\s*0\.72\)|0 0 0 1px|inset 0 1px/,
-        `no frost fill, hairline ring, or inset highlight on chips, got: ${glass}`,
-      )
-      assert.doesNotMatch(
-        glass,
-        /box-shadow:(?!\s*none)/,
-        `chips carry no box-shadow beyond the explicit none, got: ${glass}`,
-      )
-      assert.doesNotMatch(
-        glass,
-        /prefers-reduced-transparency/,
-        `solid page-color chips need no reduced-transparency fallback (YAGNI), got: ${glass}`,
-      )
-      assert.doesNotMatch(
-        glass,
-        /translateY\(-1px\)|rgba\(255,\s*255,\s*255,\s*0\.92\)/,
-        `no hover lift, no hover-strengthened frost, got: ${glass}`,
-      )
-      assert.doesNotMatch(
-        glass,
-        /backdrop-filter/,
-        `header chips are solid — never sample the thread (CV-6 spirit), got: ${glass}`,
+        /backdrop-filter|box-shadow|--color-oai-bg-primary/,
+        `no glass on glass, got: ${glass}`,
       )
       view.cleanup()
     }
-    let sidebarView = render(<button mix={headerSidebarOpenStyle} data-glass="true" />)
-    let sidebarChip = sidebarView.$('button')
-    assert.ok(sidebarChip, 'sidebar chip element exists')
-    let sidebarText = joinedRuleText(sidebarChip)
-    assert.match(
-      sidebarText,
-      /&:active\s*{\s*transform:\s*scale\(0\.96\)/,
-      'sidebar-open chip keeps its flat-base press scale',
+    let view = render(<div mix={headerLeadingStyle} data-glass="true" />)
+    let capsule = view.$('div')
+    assert.ok(capsule, 'capsule element exists')
+    let text = joinedRuleText(capsule)
+    assert.match(text, /data-glass="true"\][\s\S]*?isolation:\s*isolate/)
+    assert.match(text, /data-glass="true"\][\s\S]*?height:\s*44px/)
+    assert.doesNotMatch(
+      text.replace(/& > [^{}]*\{[^{}]*\}/g, ''),
+      /opacity|filter|mask|clip-path/,
+      `an ancestor effect would cut the surface off from the page, got: ${text}`,
     )
-    sidebarView.cleanup()
+    view.cleanup()
   })
 
   it('empty-stage and thread hide styles only toggle display (always mounted)', async () => {

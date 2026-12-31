@@ -1,5 +1,7 @@
 import { css } from 'remix/component'
 
+import { pressSpring } from '../../../utils/motion.ts'
+
 export const composerSectionStyle = css({
   flexShrink: 0,
   width: '100%',
@@ -27,19 +29,17 @@ export const composerPillStyle = css({
   width: '100%',
   minHeight: '56px',
   padding: '9px 10px',
-  borderRadius: '9999px',
-  backgroundColor: 'var(--color-oai-bg-primary)',
-  boxShadow: 'var(--shadow-oai-01)',
-  border: '1px solid var(--color-oai-border)',
-  '&:focus-within': {
-    borderColor: 'var(--color-oai-border-heavy)',
-    boxShadow: '0 6px 18px #0000000D',
-  },
+  // Half of the 56px height, so the capsule and the multiline box share one radius.
+  borderRadius: '28px',
+  // `.oai-glass` paints the material behind the content.
+  isolation: 'isolate',
+  background: 'transparent',
+  '& > [data-glass-surface]': { transformOrigin: 'bottom' },
   '& > button': { gridColumn: 1, gridRow: 1 },
-  '& > textarea[name="message"]': { gridColumn: 2, gridRow: 1, padding: 0 },
+  // Own layer: moving a textarea in the multiline morph measured p95 20.8ms without it, 14.0ms with.
+  '& > textarea[name="message"]': { gridColumn: 2, gridRow: 1, padding: 0, willChange: 'transform' },
   '& > div:last-of-type': { gridColumn: 3, gridRow: 1 },
   [multiline]: {
-    borderRadius: '28px',
     minHeight: '104px',
     paddingTop: '16px',
     rowGap: '8px',
@@ -84,7 +84,7 @@ export const composerInputStyle = css({
   background: 'transparent',
   color: 'var(--color-oai-text-primary)',
   outline: 'none',
-  '&::placeholder': { color: 'var(--color-oai-text-tertiary)' },
+  '&::placeholder': { color: 'var(--color-oai-text-secondary)' },
   [mobile]: { maxHeight: '30vh' },
 })
 
@@ -145,7 +145,10 @@ export const sendButtonStyle = css({
   background: 'var(--color-oai-black-primary)',
   color: 'var(--color-oai-text-inverse)',
   cursor: 'pointer',
-  transition: 'opacity 150ms var(--ease-oai-enter), transform 120ms var(--ease-oai-enter)',
+  transition: `opacity 150ms var(--ease-oai-enter), ${pressSpring}`,
+  '@media (prefers-reduced-motion: no-preference)': {
+    '&[data-pressed="true"]': { transform: 'scale(0.96)' },
+  },
   '&:hover:enabled': { opacity: 0.88 },
   '&:focus-visible': focusRing,
   '&:disabled': { background: 'var(--color-oai-bg-tertiary)', color: 'var(--color-oai-icon-tertiary)', cursor: 'default' },

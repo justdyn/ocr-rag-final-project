@@ -1,6 +1,7 @@
 import { css } from 'remix/component'
 
 import { NAV_DESKTOP_MIN_PX } from '../../../utils/chat-shell-sidebar.ts'
+import { pressSpring } from '../../../utils/motion.ts'
 
 export const mainStyle = css({
   display: 'flex',
@@ -69,75 +70,17 @@ export const mainHeaderStyle = css({
     left: 0,
     right: 0,
     background: 'transparent',
+    // Scroll edge: text fades out under the top of the screen. Inset clears the scrollbar.
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      inset: '0 15px auto',
+      height: '28px',
+      zIndex: -1,
+      background: 'linear-gradient(var(--color-oai-bg-primary), transparent)',
+      pointerEvents: 'none',
+    },
   },
-})
-
-/** Toggle + title share one flex row so the mobile open control never overlaps Remix. */
-export const headerLeadingStyle = css({
-  display: 'flex',
-  alignItems: 'center',
-  gap: '4px',
-  minWidth: 0,
-  flex: '1 1 auto',
-})
-
-/**
- * Shared shell header chip (data-glass="true") — solid page-color material:
- * opaque --color-oai-bg-primary fill, no hairline/ring/highlight/shadow. Hover and focus
- * are pinned to the same fill so the chip never flips material over the
- * transparent overlay bar; the base flat hover still serves non-glass chips.
- */
-const glassChipSolid = {
-  background: 'var(--color-oai-bg-primary)',
-  boxShadow: 'none',
-  '&:hover, &:focus-visible': { background: 'var(--color-oai-bg-primary)' },
-}
-
-/** Mobile-only open control — desktop uses the in-sidebar collapse controls. */
-export const headerSidebarOpenStyle = css({
-  appearance: 'none',
-  border: 0,
-  margin: 0,
-  padding: 0,
-  width: '36px',
-  height: '36px',
-  flexShrink: 0,
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  borderRadius: '8px',
-  background: 'transparent',
-  color: 'var(--color-oai-text-primary)',
-  cursor: 'pointer',
-  transition: 'background-color 150ms var(--ease-oai-enter), transform 120ms var(--ease-oai-enter)',
-  '&:hover, &:focus-visible': { background: 'var(--color-oai-bg-tertiary)' },
-  '&:focus-visible': { outline: '2px solid var(--color-oai-accent-blue)', outlineOffset: '2px' },
-  '&:active': { transform: 'scale(0.96)' },
-  '&[data-glass="true"]': glassChipSolid,
-  [`@media (min-width: ${NAV_DESKTOP_MIN_PX}px)`]: { display: 'none' },
-})
-
-export const modelSelectorStyle = css({
-  appearance: 'none',
-  border: 0,
-  margin: 0,
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '4px',
-  minHeight: '36px',
-  padding: '3px 10px',
-  borderRadius: '8px',
-  background: 'transparent',
-  color: 'var(--color-oai-text-primary)',
-  cursor: 'pointer',
-  font: 'inherit',
-  transition: 'background-color 150ms var(--ease-oai-enter)',
-  '&:hover, &:focus-visible': { background: 'var(--color-oai-bg-tertiary)' },
-  '&:focus-visible': { outline: '2px solid var(--color-oai-accent-blue)', outlineOffset: '2px' },
-  '&[data-glass="true"]': glassChipSolid,
-  '&[hidden]': { display: 'none' },
-  '&[title]': { minWidth: 0, cursor: 'inherit' },
-  '&:is(button):focus-visible': { outline: '2px solid var(--color-oai-accent-blue)', outlineOffset: '2px' },
 })
 
 export const modelSelectorWrapStyle = css({
@@ -290,28 +233,28 @@ export const secondaryPillStyle = css({
   '&:active': { transform: 'scale(0.98)' },
 })
 
+export { headerCapStyle, headerLeadingStyle, headerSidebarOpenStyle, headerTitlePreviousStyle, headerTrailingGlassStyle, modelSelectorStyle } from './header-styles.ts'
 export { chatScrollRegionStyle, chatColumnStyle, composerDockStyle, dockControlsStyle } from './composer-dock-styles.ts'
 
 export const scrollFabStyle = css({
-  backgroundColor: 'var(--chat-glass-fill, var(--color-oai-bg-primary))',
+  position: 'relative',
+  isolation: 'isolate',
   color: 'var(--color-oai-text-primary)',
-  boxShadow: 'var(--shadow-oai-01), var(--chat-glass-shadow, 0 0 transparent)',
-  opacity: 0,
-  transform: 'translateY(8px) scale(0.85)',
   pointerEvents: 'none',
-  transition: 'background-color 150ms var(--ease-oai-enter)',
-  // Visibility is CSS-driven (CV-4) so the fab stays clickable even when a
-  // soft-nav re-render drops Framer's inline styles; animateScrollFab is a
-  // spring enhancement on top.
-  '&[data-visible="true"]': {
-    opacity: 1,
-    transform: 'none',
-    pointerEvents: 'auto',
+  '&, &:hover, &:active': { backgroundColor: 'transparent' },
+  // Fade the parts, not the button: a translucent ancestor cuts the glass off from the page behind it.
+  '& > *': { opacity: 0, transition: 'opacity 150ms var(--ease-out)' },
+  // Visibility is CSS-driven (CV-4), so a soft navigation has no inline styles to drop.
+  '&[data-visible="true"]': { pointerEvents: 'auto' },
+  '&[data-visible="true"] > *': { opacity: 1 },
+  '@media (max-width: 767px)': {
+    '&::after': { content: '""', position: 'absolute', inset: '-4px' },
   },
-  '@media (hover: hover)': {
-    '&:hover': {
-      backgroundColor: 'color-mix(in srgb, var(--color-oai-bg-tertiary) 35%, var(--chat-glass-fill, var(--color-oai-bg-tertiary)))',
-    },
+  '@media (prefers-reduced-motion: no-preference)': {
+    transform: 'translateY(8px) scale(0.85)',
+    transition: pressSpring,
+    '&[data-visible="true"]': { transform: 'none' },
+    '&[data-visible="true"][data-pressed="true"]': { transform: 'scale(0.96)' },
   },
 })
 
@@ -457,9 +400,8 @@ export const headerTrailingPillStyle = css({
   margin: 0,
   minHeight: '36px',
   padding: '8px 12px',
+  flexShrink: 0,
   borderRadius: '9999px',
-  border: '1px solid var(--color-oai-border-heavy)',
-  background: 'var(--color-oai-bg-primary)',
   color: 'var(--color-oai-text-primary)',
   font: 'inherit',
   fontSize: '14px',
@@ -470,8 +412,5 @@ export const headerTrailingPillStyle = css({
   display: 'inline-flex',
   alignItems: 'center',
   gap: '6px',
-  transition: 'opacity 150ms var(--ease-oai-enter), transform 120ms var(--ease-oai-enter)',
-  '&:hover, &:focus-visible': { opacity: 0.88 },
   '&:focus-visible': { outline: '2px solid var(--color-oai-accent-blue)', outlineOffset: '2px' },
-  '&:active': { transform: 'scale(0.98)' },
 })

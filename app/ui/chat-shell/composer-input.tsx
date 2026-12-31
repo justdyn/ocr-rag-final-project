@@ -2,7 +2,7 @@ import { animate } from 'framer-motion/dom'
 import { on, ref, type Handle, type RemixNode } from 'remix/component'
 
 import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
-import { animatePress, prefersReducedMotion } from '../../utils/motion.ts'
+import { prefersReducedMotion, pressFeedback, runSprings, springTiming } from '../../utils/motion.ts'
 import { Icon } from '../icons.tsx'
 import {
   composerActionPillStyle,
@@ -28,6 +28,8 @@ type Props = {
   spjDraftLoading: boolean
 }
 
+const MULTILINE_SPRING = springTiming({ stiffness: 260, damping: 32.2 })
+
 export function ComposerInput(handle: Handle<Props>) {
   let form: HTMLFormElement | undefined
   let meter: HTMLTextAreaElement | undefined
@@ -35,6 +37,8 @@ export function ComposerInput(handle: Handle<Props>) {
   let frame: number | undefined
   let beforeSend: number | undefined
   let transition: ReturnType<typeof animate> | undefined
+  let rest: { multiline: boolean; height: number; top: number; left: number } | undefined
+  let stopMorph = () => {}
 
   function measure() {
     if (frame !== undefined || !form || !meter || typeof requestAnimationFrame === 'undefined') return
@@ -44,7 +48,31 @@ export function ComposerInput(handle: Handle<Props>) {
       let multiline = Boolean(handle.props.attachments) ||
         meter.value.includes('\n') || meter.scrollHeight > 24
       if (form.dataset.multiline !== String(multiline)) form.dataset.multiline = String(multiline)
+      morph(multiline)
     })
+  }
+
+  /** FLIP: the box takes its new size at once, then the surface and text spring from where they were. */
+  function morph(multiline: boolean) {
+    let surface = form?.querySelector<HTMLElement>('[data-glass-surface]')
+    let field = form?.querySelector<HTMLElement>('textarea[name="message"]')
+    if (!form || !surface || !field) return
+    let was = rest
+    let now = rest = { multiline, height: form.offsetHeight, top: field.offsetTop, left: field.offsetLeft }
+    if (!was?.height || !now.height || was.multiline === multiline) return
+    // A morph interrupted midway starts from what is on screen.
+    let shown = (node: HTMLElement) => typeof DOMMatrixReadOnly === 'undefined'
+      ? { d: 1, e: 0, f: 0 } : new DOMMatrixReadOnly(getComputedStyle(node).transform)
+    let { d } = shown(surface)
+    let { e, f } = shown(field)
+    stopMorph()
+    stopMorph = runSprings([
+      [surface, { transform: [`scaleY(${was.height * d / now.height})`, 'scaleY(1)'] }],
+      [field, { transform: [
+        `translate(${was.left - now.left + e}px, ${was.top - was.height - (now.top - now.height) + f}px)`,
+        'translate(0px, 0px)',
+      ] }],
+    ], MULTILINE_SPRING)
   }
 
   function bind(node: HTMLFormElement) {
@@ -77,6 +105,7 @@ export function ComposerInput(handle: Handle<Props>) {
       resize?.disconnect()
       observer.disconnect()
       transition?.stop()
+      stopMorph()
       if (frame !== undefined) cancelAnimationFrame(frame)
       dock?.style.removeProperty('--composer-keyboard-offset')
     }, { once: true })
@@ -101,6 +130,7 @@ export function ComposerInput(handle: Handle<Props>) {
           }),
         ]}
       >
+        <span aria-hidden="true" data-glass-surface="" className="oai-glass" />
         {props.attachments ? <div data-composer-attachments="">{props.attachments}</div> : null}
         <button type="button" aria-label={SHELL_COPY.attachFile} disabled={props.uploading}
           mix={[composerIconBtnStyle, on('click', props.onAttach)]}>
@@ -138,7 +168,7 @@ export function ComposerInput(handle: Handle<Props>) {
             </button>
           ) : null}
           <button type="submit" aria-label="Send message" disabled={disabled}
-            mix={[sendButtonStyle, on('click', (event) => animatePress(event.currentTarget))]}>
+            mix={[sendButtonStyle, pressFeedback()]}>
             <Icon name="ArrowUp" />
           </button>
         </div>

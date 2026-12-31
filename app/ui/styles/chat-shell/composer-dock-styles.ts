@@ -47,8 +47,8 @@ export const chatColumnStyle = css({
 export const composerDockStyle = css({
   flexShrink: 0,
   width: '100%',
-  // 20px bottom inset keeps the composer off the viewport edge (was 8px).
-  padding: '0 0 20px',
+  '--dock-inset': '20px',
+  padding: '0 0 var(--dock-inset)',
   zIndex: 3,
   '&[data-empty="false"]': {
     position: 'sticky',
@@ -58,12 +58,13 @@ export const composerDockStyle = css({
       position: 'absolute',
       insetBlock: '-24px 0',
       insetInline: 0,
-      maxWidth: '768px',
+      // 15px past the column each side, so the feathered edges never uncover text.
+      maxWidth: '798px',
       marginInline: 'auto',
       zIndex: -1,
       background: [
         'radial-gradient(ellipse at 50% 65%, rgb(219 229 243 / calc(.12 + var(--chat-dock-depth, 0) * .12)), transparent 60%)',
-        'linear-gradient(to bottom, transparent, rgb(255 255 255 / .12) 24px, rgb(255 255 255 / .86) 64px, var(--color-oai-bg-primary))',
+        'linear-gradient(to bottom, transparent, rgb(255 255 255 / .12) 24px, rgb(255 255 255 / .5) 64px calc(100% - var(--dock-inset) - 12px), var(--color-oai-bg-primary) calc(100% - var(--dock-inset)))',
       ].join(', '),
       maskImage: 'linear-gradient(to right, transparent, black 15px, black calc(100% - 15px), transparent)',
       pointerEvents: 'none',
@@ -74,7 +75,7 @@ export const composerDockStyle = css({
     [mobile]: { marginTop: 0, position: 'sticky', bottom: 0 },
   },
   [mobile]: {
-    paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
+    '--dock-inset': 'max(12px, env(safe-area-inset-bottom))',
     translate: '0 calc(-1 * var(--composer-keyboard-offset, 0px))',
     // Keep keyboard focus visible above the mobile sidebar's z-index of 50.
     '&:focus-within': { zIndex: 51 },
