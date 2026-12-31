@@ -1,45 +1,67 @@
 """Read-only Office previews for owner-authorized blobs."""
 
-import base64
 import os
 import re
-from io import BytesIO
 from pathlib import Path
-from typing import BinaryIO
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
 from zlib import error as CompressionError
 
-import mammoth
 from lxml import etree, html
 from openpyxl.utils.exceptions import InvalidFileException
-from PIL import Image
 
+from app.services.docx_preview import render_pages
 from app.services.files import sniff_content_kind
 from app.services.xlsx_preview import render_workbook
 
 MAX_PREVIEW_BYTES = 15 * 1024 * 1024
 MAX_EXPANDED_BYTES = 25 * 1024 * 1024
-MAX_IMAGE_BYTES = 1024 * 1024
-MAX_INLINE_IMAGE_BYTES = 4 * MAX_IMAGE_BYTES
-MAX_IMAGE_PIXELS = 16_000_000
 CONTENT_TYPES_NS = "{http://schemas.openxmlformats.org/package/2006/content-types}"
 PREVIEW_TYPES = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml": "xlsx",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml": "docx",
 }
-IMAGE_TYPES = {"png": "image/png", "jpeg": "image/jpeg"}
 HTML_TAGS = set(
-    "a b blockquote br caption code div em h1 h2 h3 h4 h5 h6 hr i img li ol p pre "
-    "s span strong sub sup table tbody td th thead tr u ul".split()
+    "a b blockquote br caption code col colgroup div em h1 h2 h3 h4 h5 h6 hr i img li ol p pre "
+    "s section span strong sub sup table tbody td th thead tr u ul".split()
 )
 FRAGMENT_LINK = re.compile(r"#[\w.:-]+\Z")
+
+LENGTH = r"(?:0|-?[0-9]+(?:\.[0-9]+)?(?:px|pt))"
+MARGIN = rf"(?:auto|{LENGTH})"
+BORDER = rf"none|{LENGTH} (?:solid|dashed|dotted|double) #[0-9A-Fa-f]{{6}}"
+SIDES = ("top", "right", "bottom", "left")
+# The only CSS a preview may carry. Values must match in full, so no function, escape or at-rule gets through.
+STYLE_VALUES = {name: re.compile(pattern) for name, pattern in {
+    **dict.fromkeys(("width", "min-height", "height", "text-indent", "font-size"), LENGTH),
+    "padding": rf"{LENGTH}(?: {LENGTH}){{0,3}}", **{f"padding-{side}": LENGTH for side in SIDES},
+    "margin": rf"{MARGIN}(?: {MARGIN}){{0,3}}", **{f"margin-{side}": MARGIN for side in SIDES},
+    "border": BORDER, **{f"border-{side}": BORDER for side in SIDES},
+    "border-collapse": "collapse|separate", "table-layout": "fixed|auto",
+    "text-align": "left|right|center|justify", "vertical-align": "top|middle|bottom|baseline|super|sub",
+    "font-family": r"(?:'[\w .-]+'|[A-Za-z][A-Za-z-]*)(?:, ?(?:'[\w .-]+'|[A-Za-z][A-Za-z-]*))*",
+    "font-weight": "[1-9]00|normal|bold", "font-style": "normal|italic",
+    "text-decoration": "none|underline|line-through|underline line-through",
+    "color": "#[0-9A-Fa-f]{6}", "background-color": "#[0-9A-Fa-f]{6}",
+    "line-height": rf"[0-9]+(?:\.[0-9]+)?|{LENGTH}", "white-space": "normal|nowrap|pre|pre-wrap",
+    "tab-size": rf"[0-9]+|{LENGTH}",
+}.items()}
 
 
 class PreviewError(Exception):
     def __init__(self, status_code: int, message: str):
         super().__init__(message)
         self.status_code = status_code
+
+
+def sanitize_style(style: str) -> str:
+    kept = {}
+    for declaration in style.split(";"):
+        name, _, value = declaration.partition(":")
+        name, value = name.strip().lower(), value.strip()
+        if name in STYLE_VALUES and STYLE_VALUES[name].fullmatch(value):
+            kept[name] = value
+    return ";".join(f"{name}:{value}" for name, value in kept.items())
 
 
 def sanitize_document(markup: str) -> str:
@@ -57,6 +79,9 @@ def sanitize_document(markup: str) -> str:
                 continue
             node.set("src", source)
             node.set("alt", attributes.get("alt", ""))
+            for name in ("width", "height"):
+                if re.fullmatch(r"[1-9][0-9]{0,3}", attributes.get(name, "")):
+                    node.set(name, attributes[name])
         if node.tag == "a":
             target = attributes.get("href", "")
             if FRAGMENT_LINK.fullmatch(target):
@@ -68,48 +93,14 @@ def sanitize_document(markup: str) -> str:
                 span = attributes.get(name, "")
                 if re.fullmatch(r"[1-9][0-9]{0,2}", span):
                     node.set(name, span)
+        if node.tag == "section" and "data-page" in attributes:
+            node.set("data-page", "")
+        if style := sanitize_style(attributes.get("style", "")):
+            node.set("style", style)
     return html.tostring(fragment, encoding="unicode", method="html")
 
 
-def render_document(blob: BinaryIO) -> dict:
-    image_bytes = 0
-    truncated = False
-
-    def inline_image(image):
-        nonlocal image_bytes, truncated
-        if image.content_type not in IMAGE_TYPES.values():
-            truncated = True
-            return {}
-        with image.open() as stream:
-            data = stream.read(MAX_IMAGE_BYTES + 1)
-        media_type = IMAGE_TYPES.get(sniff_content_kind(data))
-        if (
-            media_type != image.content_type
-            or len(data) > MAX_IMAGE_BYTES
-            or image_bytes + len(data) > MAX_INLINE_IMAGE_BYTES
-        ):
-            truncated = True
-            return {}
-        try:
-            with Image.open(BytesIO(data)) as raster:
-                if raster.width * raster.height > MAX_IMAGE_PIXELS:
-                    truncated = True
-                    return {}
-        except (OSError, Image.DecompressionBombError):
-            truncated = True
-            return {}
-        image_bytes += len(data)
-        encoded = base64.b64encode(data).decode("ascii")
-        return {"src": f"data:{media_type};base64,{encoded}"}
-
-    result = mammoth.convert_to_html(
-        blob, convert_image=mammoth.images.img_element(inline_image),
-        external_file_access=False, include_embedded_style_map=False,
-    )
-    return {"html": sanitize_document(result.value), "truncated": truncated}
-
-
-def detect_preview_kind(archive: ZipFile) -> str:
+def detect_preview_kind(archive: ZipFile) -> tuple[str, str]:
     names = set(archive.namelist())
     if "[Content_Types].xml" not in names:
         raise PreviewError(415, "File is not an XLSX or DOCX document")
@@ -129,7 +120,7 @@ def detect_preview_kind(archive: ZipFile) -> str:
     kind, main_part = main_parts[0]
     if main_part not in names:
         raise PreviewError(422, "Office document is corrupt")
-    return kind
+    return kind, main_part
 
 
 def reject_xml_doctypes(archive: ZipFile) -> None:
@@ -165,10 +156,14 @@ def preview_file(path: Path, file_id: str, filename: str) -> dict:
             if sniff_content_kind(blob.read(8)) != "zip":
                 raise PreviewError(415, "File is not an XLSX or DOCX document")
             with ZipFile(blob) as archive:
-                kind = detect_preview_kind(archive)
+                kind, main_part = detect_preview_kind(archive)
                 reject_xml_doctypes(archive)
-                blob.seek(0)
-                content = render_document(blob) if kind == "docx" else render_workbook(blob, archive)
+                if kind == "docx":
+                    content = render_pages(archive, main_part)
+                    content["html"] = sanitize_document(content["html"])
+                else:
+                    blob.seek(0)
+                    content = render_workbook(blob, archive)
             return {
                 "file_id": file_id, "filename": filename, "kind": kind,
                 **content,

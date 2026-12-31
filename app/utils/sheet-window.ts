@@ -69,21 +69,9 @@ export function generalAlign(type?: CellValueType) {
   return type === 'n' || type === 'd' ? 'right' : type === 'b' || type === 'e' ? 'center' : 'left'
 }
 
-export function spillExtent(cell: PreviewCell, cells: Map<string, PreviewCell>, merges: Map<string, MergeRect>, align: string, minCol: number, maxCol: number) {
-  let start = cell.c, end = cell.c
-  if (cell.t !== 's' || cell.wrap || merges.has(`${cell.r}:${cell.c}`)) return { start, end }
-  let empty = (col: number) => {
-    let neighbor = cells.get(`${cell.r}:${col}`)
-    return (!neighbor || ((neighbor.v == null || neighbor.v === '') && !neighbor.f)) && !merges.has(`${cell.r}:${col}`)
-  }
-  let left = 0, right = 0
-  while (cell.c - left - 1 >= minCol && empty(cell.c - left - 1)) left++
-  while (cell.c + right + 1 <= maxCol && empty(cell.c + right + 1)) right++
-  if (align === 'right') start -= left
-  else if (align === 'center') { let each = Math.min(left, right); start -= each; end += each }
-  else end += right
-  return { start, end }
-}
+export const emptyCell = (r: number, c: number): PreviewCell => ({
+  r, c, v: null, f: null, bold: false, italic: false, align: null, wrap: false, font_size: null, border: {}, fill: null,
+})
 
 export function sheetWindow(sheet: PreviewSheet, rowStart: number, colStart: number, rows = 50, cols = 20) {
   rowStart = Math.min(2000, Math.max(1, rowStart))

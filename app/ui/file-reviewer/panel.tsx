@@ -11,7 +11,7 @@ import { ImageViewer } from './image-viewer.tsx'
 import { SheetGrid } from './sheet-grid.tsx'
 import { SheetTabs } from './sheet-tabs.tsx'
 import { ReviewerToolbar } from './toolbar.tsx'
-import { sheetOffsets } from '../../utils/sheet-window.ts'
+import { emptyCell, sheetOffsets } from '../../utils/sheet-window.ts'
 import { motionSeconds, reviewerAnimation } from './reviewer-motion.ts'
 
 export type ReviewerProps = { candidate?: PreviewCandidate; candidates: PreviewCandidate[]; mode: 'split'|'full'|'full-chat'|'sheet-chat'; title: string; data: FilePreview | null; error: string | null; loading: boolean; onMode:(mode:'split'|'full'|'full-chat'|'sheet-chat', animate?:boolean)=>void; onSwitch:(id:string)=>void; onClose:(animate?:boolean)=>void }
@@ -19,12 +19,10 @@ function firstVisible(sheet: PreviewSheet): PreviewCell {
   let { colOffsets, rowOffsets } = sheetOffsets(sheet)
   let col = colOffsets.findIndex((end, index) => index > 0 && end > colOffsets[index - 1]!) || 1
   let row = rowOffsets.findIndex((end, index) => index > 0 && end > rowOffsets[index - 1]!) || 1
-  return { r: row, c: col, v: null, f: null, bold: false, italic: false, align: null, wrap: false, font_size: null, border: {}, fill: null }
+  return emptyCell(row, col)
 }
 export function FileReviewer(handle: Handle<ReviewerProps>) {
-  let zoom = 100
-  let imageZoom = 100
-  let wasImage = false
+  let zoom = 100, outgoingZoom = 100, shown: PreviewCandidate | undefined
   type Pane = Pick<ReviewerProps, 'data' | 'error' | 'loading'> & { candidate: PreviewCandidate }
   let current: Pane | undefined
   let outgoing: Pane | undefined
@@ -34,9 +32,12 @@ export function FileReviewer(handle: Handle<ReviewerProps>) {
 
   return () => {
     let { candidate, candidates, mode, data, error, loading, onMode, onSwitch, onClose } = handle.props
-    let isImage = candidate?.kind === 'image'
-    if (isImage && !wasImage) imageZoom = 100
-    wasImage = isImage
+    if (candidate && candidate.id !== shown?.id) {
+      outgoingZoom = zoom
+      // Send gives an open draft its file id: still the same image.
+      if (candidate.id !== shown?.draft?.fileId) zoom = 100
+    }
+    shown = candidate ?? shown
     if (candidate && (!current || !loading || current.loading)) {
       if (current && current.candidate.id !== candidate.id && !current.loading && !prefersReducedMotion()) {
         motion?.abort()
@@ -63,16 +64,12 @@ export function FileReviewer(handle: Handle<ReviewerProps>) {
       }
       current = { candidate, data, error, loading }
     }
-    return <aside data-file-reviewer="" data-preview-hidden={!candidate ? '' : undefined} aria-hidden={!candidate || mode === 'sheet-chat' || undefined} role={mode === 'sheet-chat' ? undefined : 'region'} aria-label={mode === 'sheet-chat' ? undefined : 'File preview'} inert={!candidate || mode === 'sheet-chat'} tabIndex={-1} mix={on('keydown', event => { if (event.key === 'Escape' && !event.defaultPrevented) onClose() })} className="col-start-2 flex min-h-0 min-w-0 flex-1 origin-top-left flex-col relative border-s border-oai-border bg-oai-bg-primary text-oai-body text-oai-text-primary">
+    return <aside data-file-reviewer="" data-lenis-prevent="" data-preview-hidden={!candidate ? '' : undefined} aria-hidden={!candidate || mode === 'sheet-chat' || undefined} role={mode === 'sheet-chat' ? undefined : 'region'} aria-label={mode === 'sheet-chat' ? undefined : 'File preview'} inert={!candidate || mode === 'sheet-chat'} tabIndex={-1} mix={on('keydown', event => { if (event.key === 'Escape' && !event.defaultPrevented) onClose() })} className="col-start-2 flex min-h-0 min-w-0 flex-1 origin-top-left flex-col relative border-s border-oai-border bg-oai-bg-primary text-oai-body text-oai-text-primary">
       {candidate && mode === 'split' && <ReviewerResize />}
       <div data-reviewer-resize-shield="" aria-hidden="true" />
-      {candidate && <ReviewerToolbar candidate={candidate} candidates={candidates} mode={mode} setMode={onMode} switchFile={onSwitch} close={onClose} zoom={isImage ? imageZoom : zoom} setZoom={(value) => {
-        if (isImage) imageZoom = value
-        else zoom = value
-        handle.update()
-      }}/>}
+      {candidate && <ReviewerToolbar candidate={candidate} candidates={candidates} mode={mode} setMode={onMode} switchFile={onSwitch} close={onClose} zoom={zoom} setZoom={(value) => { zoom = value; handle.update() }}/>}
       <div data-reviewer-content="" aria-busy={loading} className="relative min-h-0 flex-1 overflow-clip">
-        {candidate && [outgoing, current].map(pane => pane && <ReviewerPane key={key(pane)} {...pane} zoom={pane.candidate.kind === 'image' ? imageZoom : zoom}
+        {candidate && [outgoing, current].map(pane => pane && <ReviewerPane key={key(pane)} {...pane} zoom={pane.candidate.id === candidate.id ? zoom : outgoingZoom}
           outgoing={pane === outgoing} incoming={Boolean(outgoing && pane === current)}
           switching={loading && !pane.loading} retry={() => onSwitch(pane.candidate.id)} />)}
       </div>
@@ -104,7 +101,7 @@ function ReviewerPane(handle: Handle<PaneProps>) {
       {loading ? previewSkeleton() : null}
       {error ? <div className="m-oai-8"><Alert tone="error" title={error} action={<Button variant="outline" onClick={retry}>Retry preview</Button>} /></div> : null}
       {data?.kind === 'xlsx' && sheet && selected ? <><CellBar cell={selected}/><SheetGrid sheet={sheet} zoom={zoom} selected={selected} select={(cell) => { selected = cell; handle.update() }}/><SheetTabs sheets={data.sheets} active={sheetIndex} select={(index) => { sheetIndex = index; activeSheet = undefined; handle.update() }}/></> : null}
-      {data?.kind === 'docx' ? <div className="min-h-0 flex-1 overflow-auto"><DocFrame html={data.html} filename={data.filename}/></div> : null}
+      {data?.kind === 'docx' ? <div className="min-h-0 flex-1 bg-oai-bg-elevated-secondary"><DocFrame html={data.html} filename={data.filename} zoom={zoom}/></div> : null}
       {candidate.kind === 'image' ? <ImageViewer src={src} filename={candidate.filename} zoom={zoom} /> : null}
       {pdf ? <>
         <iframe src={src} title={candidate.filename} className="absolute inset-0 size-full border-0"
