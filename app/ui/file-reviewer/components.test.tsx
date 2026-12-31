@@ -4,7 +4,7 @@ import { parseHTML } from 'linkedom'
 
 let dom = parseHTML('<!doctype html><html><body></body></html>')
 let globals = globalThis as Record<string, unknown>
-for (let key of ['document','window','HTMLElement','Element','Node','NodeList','Text','Comment','DocumentFragment','CharacterData','CSSStyleDeclaration','MutationObserver','customElements','getComputedStyle','requestAnimationFrame','cancelAnimationFrame']) {
+for (let key of ['document','window','HTMLElement','SVGElement','Element','Node','NodeList','Text','Comment','DocumentFragment','CharacterData','CSSStyleDeclaration','MutationObserver','customElements','getComputedStyle','requestAnimationFrame','cancelAnimationFrame']) {
   let value = (dom as unknown as Record<string, unknown>)[key]
   if (value !== undefined) globals[key] = value
 }
@@ -18,6 +18,7 @@ let { ReviewerToolbar } = await import('./toolbar.tsx')
 let { FileReviewer } = await import('./panel.tsx')
 let { SheetGrid } = await import('./sheet-grid.tsx')
 let { ChatReviewerControls } = await import('./chat-controls.tsx')
+let { emptyCell } = await import('../../utils/sheet-window.ts')
 
 function mockCardLayout(host: HTMLElement, card: HTMLElement) {
   Object.defineProperties(host, { clientWidth: { value: 1000 }, clientHeight: { value: 800 } })
@@ -52,7 +53,7 @@ describe('reviewer read-only controls', () => {
     assert.equal(view.$('a[download="nota.jpeg"]')?.getAttribute('href'), 'blob:x')
   })
 
-  it('opens images at 100% and preserves the spreadsheet zoom when switching back', async t => {
+  it('resets zoom to 100% on a file switch and keeps it when a draft is sent', async t => {
     const previousMatchMedia = window.matchMedia
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: true }) })
     t.after(() => Object.defineProperty(window, 'matchMedia', { configurable: true, value: previousMatchMedia }))
@@ -79,21 +80,40 @@ describe('reviewer read-only controls', () => {
     assert.ok(checked(100))
     await choose(200)
     await view.act(() => view.root.render(<FileReviewer {...props} candidate={sheet} />))
-    assert.ok(checked(68))
+    assert.ok(checked(100))
+    const draft = { ...image, id: 'draft:photo', draft: { fileId: image.id } }
+    await view.act(() => view.root.render(<FileReviewer {...props} candidates={[draft]} candidate={draft} />))
+    await choose(200)
+    await view.act(() => view.root.render(<FileReviewer {...props} candidate={image} />))
+    assert.ok(checked(200), 'sending a draft keeps its zoom')
   })
   it('shows formula in the cell bar before the cached value', () => {
     let view = render(<CellBar cell={{ r: 6, c: 6, v: 'Rp 20.000', f: '=SUM(F2:F5)', bold: false, italic: false, align: null, wrap: false, font_size: null, border: {}, fill: null }} />)
     try { assert.equal(view.$('[aria-label="Cell address"]')?.textContent, 'F6'); assert.equal(view.$('[aria-label="Cell value"]')?.children[0]?.textContent, '=SUM(F2:F5)'); assert.equal(view.$('[aria-label="Cell value"]')?.children[1]?.textContent, 'Rp 20.000') } finally { view.cleanup() }
   })
 
-  it('renders DOCX in an empty-sandbox iframe with restrictive CSP', () => {
-    let view = render(<DocFrame html="<p>Safe</p>" filename="report.docx" />)
+  it('renders DOCX as unstyled paper in a script-free iframe with restrictive CSP', () => {
+    let view = render(<DocFrame html="<p>Safe</p>" filename="report.docx" zoom={150} />)
     try {
       let frame = view.$('iframe')
-      assert.equal(frame?.getAttribute('sandbox'), '')
+      let srcdoc = frame?.getAttribute('srcdoc') ?? ''
+      assert.equal(frame?.getAttribute('sandbox'), 'allow-same-origin')
+      assert.match(srcdoc, /<div data-zoom style="zoom:1\.5"><p>Safe<\/p><\/div>/)
+      assert.doesNotMatch(srcdoc, /max-width|system-ui|#ddd|font|(?<!-)color:/)
       assert.equal(frame?.getAttribute('csp'), "default-src 'none'; img-src data:; style-src 'unsafe-inline'")
       assert.match(frame?.getAttribute('srcdoc') ?? '', /Content-Security-Policy/)
     } finally { view.cleanup() }
+  })
+
+  it('zooms the open DOCX without reloading it', async t => {
+    let view = render(<DocFrame html="<p>Safe</p>" filename="report.docx" zoom={100} />)
+    t.after(view.cleanup)
+    let frame = view.$('iframe')!, sheets = document.createElement('div')
+    let before = frame.getAttribute('srcdoc')
+    Object.defineProperty(frame, 'contentDocument', { value: { querySelector: () => sheets } })
+    await view.act(() => view.root.render(<DocFrame html="<p>Safe</p>" filename="report.docx" zoom={50} />))
+    assert.equal(sheets.style.zoom, '0.5')
+    assert.equal(frame.getAttribute('srcdoc'), before)
   })
 
   it('embeds the owner-scoped inline PDF and keeps its download separate', () => {
@@ -118,6 +138,7 @@ describe('reviewer read-only controls', () => {
     const view = render(<div><FileReviewer {...props} candidate={candidate} /></div>)
     try {
       const panel = view.$('[data-file-reviewer]')!
+      assert.ok(panel.matches('[data-file-reviewer][data-lenis-prevent]'))
       const separator = view.$('[role="separator"][aria-label="Resize preview"]')!
       assert.equal(separator.getAttribute('aria-orientation'), 'vertical')
       assert.equal(separator.getAttribute('aria-valuemin'), '420')
@@ -132,7 +153,7 @@ describe('reviewer read-only controls', () => {
 
   it('shows the partial-preview notice and retryable error copy', () => {
     let candidate = { id: 'f1', filename: 'report.docx', kind: 'docx' as const }
-    let partial = render(<FileReviewer candidate={candidate} candidates={[candidate]} mode="full" title="Preview" data={{ file_id: 'f1', kind: 'docx', filename: 'report.docx', html: '<p>Preview</p>', truncated: true }} error={null} loading={false} onMode={() => {}} onSwitch={() => {}} onClose={() => {}} />)
+    let partial = render(<FileReviewer candidate={candidate} candidates={[candidate]} mode="full" title="Preview" data={{ file_id: 'f1', kind: 'docx', filename: 'report.docx', html: '<p>Preview</p>', pages: [], truncated: true }} error={null} loading={false} onMode={() => {}} onSwitch={() => {}} onClose={() => {}} />)
     try { assert.match(partial.container.textContent ?? '', /Partial preview/) } finally { partial.cleanup() }
     let failed = render(<FileReviewer candidate={candidate} candidates={[candidate]} mode="full" title="Preview" data={null} error="The file could not be previewed." loading={false} onMode={() => {}} onSwitch={() => {}} onClose={() => {}} />)
     try { assert.match(failed.$('[role="alert"]')?.textContent ?? '', /could not be previewed/); assert.ok([...failed.container.querySelectorAll('button')].some(button => button.textContent === 'Retry preview')) } finally { failed.cleanup() }
@@ -194,7 +215,7 @@ describe('reviewer read-only controls', () => {
         assert.equal(selection.top, cell.top)
         assert.equal(selection.width, cell.width)
         assert.equal(selection.height, cell.height)
-        assert.equal(cell.boxShadow, 'inset 0 0 0 2px var(--color-oai-selected)')
+        assert.equal(selection.boxShadow, 'inset 0 0 0 2px var(--color-oai-selected)')
         assert.equal(cell.width, `${zoom === 100 ? 64 : 43.52}px`)
       } finally { view.cleanup() }
     }
@@ -222,6 +243,68 @@ describe('reviewer read-only controls', () => {
       assert.equal(view.$('[data-cell="2:1"]'), null)
       assert.equal(view.$('[data-selection-outline]')?.style.boxShadow, 'inset 0 0 0 2px var(--color-oai-selected)')
       assert.equal(view.$('[data-selection-outline]')?.style.width, '128px')
+    } finally { view.cleanup() }
+  })
+
+  it('paints overflow text without a border or background and hides the gridline it crosses', t => {
+    let widths: Record<string, number> = { ':': 6, 'long label': 90 }
+    let createElement = document.createElement.bind(document)
+    document.createElement = ((tag: string) => tag === 'canvas'
+      ? { getContext: () => ({ font: '', measureText: (text: string) => ({ width: widths[text] ?? 0 }) }) }
+      : createElement(tag)) as typeof document.createElement
+    t.after(() => { document.createElement = createElement as typeof document.createElement })
+    let text = (r: number, c: number, v: string, align: string | null = null) => ({ ...emptyCell(r, c), v, align, t: 's' as const })
+    let border = { r: { s: 'dashed', c: '#FF0000' }, b: { s: 'double', c: '#00FF00' }, l: { s: 'hair', c: '#0000FF' } }
+    let sheet = { name: 'Sheet', max_row: 4, max_col: 4, col_widths: {}, row_heights: {}, merges: [], cells: [
+      text(1, 2, ':', 'center'), text(2, 2, 'long label'), { ...emptyCell(3, 2), border }, { ...emptyCell(4, 4), fill: '#FFFF00' },
+    ] }
+    let grid = (props = {}) => render(<SheetGrid sheet={{ ...sheet, ...props }} zoom={100} selected={emptyCell(1, 1)} select={() => {}} />)
+    let view = grid()
+    t.after(view.cleanup)
+    assert.equal(view.$('[data-cell="1:2"] [data-overflow]'), null)
+    let overflow = view.$('[data-cell="2:2"] [data-overflow]')!
+    assert.equal(overflow.style.right, '-30px')
+    assert.doesNotMatch(overflow.getAttribute('style') ?? '', /border|background/)
+    for (let cell of view.container.querySelectorAll('[data-cell]')) {
+      assert.doesNotMatch(cell.getAttribute('style') ?? '', /border/)
+      assert.match(cell.getAttribute('style') ?? '', /background:\s*transparent/)
+    }
+    // B|C sits at x=128. Row 1 keeps its gridline, row 2 is crossed by the label.
+    let gridlines = view.$('[data-sheet-layer="gridlines"] path')!.getAttribute('d') ?? ''
+    assert.match(gridlines, /M128\.5 0V20/)
+    assert.doesNotMatch(gridlines, /M128\.5 20V40/)
+    assert.equal(view.$('[data-edge="right:3:2"]')?.style.borderLeft, '1px dashed #FF0000')
+    assert.equal(view.$('[data-edge="bottom:3:2"]')?.style.borderTop, '3px double #00FF00')
+    assert.equal(view.$('[data-edge="right:3:1"]')?.style.opacity, '0.5')
+    assert.equal(view.$('[data-fill="4:4"]')?.style.background, '#FFFF00')
+    let plain = grid({ show_grid_lines: false })
+    t.after(plain.cleanup)
+    assert.equal(plain.$('[data-sheet-layer="gridlines"] path')?.getAttribute('d'), '')
+  })
+
+  it('honours vertical alignment, indent and the document font', t => {
+    let styled = (r: number, more: object) => ({ ...emptyCell(r, 1), v: 'Text', t: 's' as const, ...more })
+    let sheet = { name: 'Sheet', max_row: 4, max_col: 2, col_widths: {}, row_heights: {}, merges: [], cells: [
+      styled(1, { valign: 'center', indent: 2, font_name: 'Times New Roman' }), styled(2, { valign: 'top', underline: true, strike: true }), styled(3, {}),
+    ] }
+    let view = render(<SheetGrid sheet={sheet} zoom={150} selected={emptyCell(1, 1)} select={() => {}} />)
+    t.after(view.cleanup)
+    let style = (key: string) => view.$(`[data-cell="${key}"] [data-cell-text]`)!.style
+    assert.deepEqual(['1:1', '2:1', '3:1'].map(key => style(key).alignItems), ['center', 'flex-start', 'flex-end'])
+    assert.deepEqual([style('1:1').paddingLeft, style('1:1').paddingRight, style('3:1').paddingLeft], ['30px', '3px', '3px'])
+    assert.match(style('1:1').font, /22px "Times New Roman", Tinos/)
+    assert.equal(style('2:1').textDecoration, 'underline line-through')
+    assert.equal(style('3:1').color, '#000')
+  })
+
+  it('does not carry a formula into the empty cell next to it', async () => {
+    let formula = { ...emptyCell(1, 1), v: '3', f: '=1+2', t: 'n' as const }
+    let sheet = { name: 'Sheet', max_row: 2, max_col: 2, col_widths: {}, row_heights: {}, merges: [], cells: [formula] }
+    let picked: unknown
+    let view = render(<SheetGrid sheet={sheet} zoom={100} selected={formula} select={cell => { picked = cell }} />)
+    try {
+      await view.act(() => view.$('[data-cell="1:1"]')!.dispatchEvent(Object.assign(new dom.window.Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowRight' })))
+      assert.deepEqual(picked, emptyCell(1, 2))
     } finally { view.cleanup() }
   })
 

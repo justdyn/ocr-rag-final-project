@@ -12,7 +12,7 @@ from zipfile import ZipFile
 from lxml import etree
 from openpyxl import load_workbook
 from openpyxl.cell.read_only import ReadOnlyCell
-from openpyxl.styles.colors import COLOR_INDEX
+from openpyxl.styles.colors import COLOR_INDEX, Color
 from openpyxl.utils.cell import (
     coordinate_from_string,
     column_index_from_string,
@@ -27,6 +27,7 @@ from app.services.xlsx_preview_format import excel_display
 MAX_ROWS = 2000
 MAX_COLS = 60
 MAX_SHEETS = 20
+SPARE_ROWS, SPARE_COLS = 20, 2
 MAX_CELL_JSON_BYTES = 12 * 1024 * 1024
 NS = f"{{{SHEET_MAIN_NS}}}"
 
@@ -35,14 +36,18 @@ def sheet_layout(archive: ZipFile, worksheet_path: str) -> tuple[dict, bool]:
     widths, heights, merges, hidden_cols, hidden_rows = {}, {}, [], [], []
     default_col_width, default_row_height = 8.43, 15
     last_row = last_col = 1
-    tags = {f"{NS}{tag}" for tag in ("c", "row", "col", "dimension", "mergeCell", "sheetFormatPr")}
+    dimension, show_grid_lines = None, True
+    tags = {f"{NS}{tag}" for tag in ("c", "row", "col", "dimension", "mergeCell", "sheetFormatPr", "sheetView")}
     with archive.open(worksheet_path) as source:
         for _, node in etree.iterparse(source, resolve_entities=False, no_network=True):
             if node.tag in tags:
                 match node.tag.removeprefix(NS):
                     case "dimension":
-                        _, _, col, row = range_boundaries(node.attrib["ref"])
+                        dimension = node.attrib["ref"]
+                        _, _, col, row = range_boundaries(dimension)
                         last_row, last_col = max(last_row, row), max(last_col, col)
+                    case "sheetView":
+                        show_grid_lines = node.get("showGridLines") not in {"0", "false"}
                     case "sheetFormatPr":
                         default_col_width = float(node.get("defaultColWidth", node.get("baseColWidth", 8.43)))
                         default_row_height = float(node.get("defaultRowHeight", 15))
@@ -87,6 +92,8 @@ def sheet_layout(archive: ZipFile, worksheet_path: str) -> tuple[dict, bool]:
         "col_widths": widths, "row_heights": heights, "merges": merges,
         "default_col_width": default_col_width, "default_row_height": default_row_height,
         "hidden_cols": hidden_cols, "hidden_rows": hidden_rows,
+        "show_grid_lines": show_grid_lines,
+        "sheet_dimension": dimension or f"A1:{get_column_letter(last_col)}{last_row}",
     }, last_row > MAX_ROWS or last_col > MAX_COLS
 
 
@@ -109,10 +116,9 @@ def theme_colors(theme: bytes | None) -> list[str]:
     ]
 
 
-def fill_color(cell: ReadOnlyCell, theme: list[str]) -> str | None:
-    if cell.fill.patternType != "solid":
+def resolve_color(color: Color | None, theme: list[str]) -> str | None:
+    if color is None:
         return None
-    color = cell.fill.fgColor
     rgb = None
     if color.type == "rgb":
         rgb = color.rgb
@@ -131,24 +137,21 @@ def fill_color(cell: ReadOnlyCell, theme: list[str]) -> str | None:
     return f"#{rgb[-6:].upper()}"
 
 
+def fill_color(cell: ReadOnlyCell, theme: list[str]) -> str | None:
+    return resolve_color(cell.fill.fgColor, theme) if cell.fill.patternType == "solid" else None
+
+
 def font_color(cell: ReadOnlyCell, theme: list[str]) -> str | None:
-    color = cell.font.color
-    if not color or color.type == "auto":
-        return None
-    rgb = color.rgb if color.type == "rgb" else (
-        COLOR_INDEX[color.indexed] if color.type == "indexed" and 0 <= color.indexed < len(COLOR_INDEX)
-        else theme[color.theme] if color.type == "theme" and 0 <= color.theme < len(theme)
-        else None
-    )
-    if not rgb or len(rgb) not in {6, 8}:
-        return None
-    if color.tint:
-        channels = [int(rgb[-6:][offset:offset + 2], 16) / 255 for offset in (0, 2, 4)]
-        hue, light, saturation = rgb_to_hls(*channels)
-        light = light * (1 + color.tint) if color.tint < 0 else light + (1 - light) * color.tint
-        rgb = "".join(f"{round(channel * 255):02X}" for channel in hls_to_rgb(hue, light, saturation))
-    value = rgb[-6:].upper()
-    return None if value == "000000" else f"#{value}"
+    color = resolve_color(cell.font.color, theme)
+    return None if color == "#000000" else color
+
+
+def border_sides(cell: ReadOnlyCell, theme: list[str]) -> dict[str, dict[str, str] | None]:
+    border = cell.border
+    return {
+        edge: {"s": side.style, "c": resolve_color(side.color, theme) or "#000000"} if side and side.style else None
+        for edge, side in zip("trbl", (border.top, border.right, border.bottom, border.left))
+    }
 
 
 def value_type(value: object, data_type: str) -> str | None:
@@ -167,6 +170,7 @@ def value_type(value: object, data_type: str) -> str | None:
 
 def render_cells(sheet, cached, layout: dict, theme: list[str], budget: int) -> tuple[list[dict], int]:
     limits = {"max_row": layout["max_row"], "max_col": layout["max_col"]}
+    anchors = {merge.split(":")[0] for merge in layout["merges"]}
     cells = []
     with (
         closing(sheet.iter_rows(**limits)) as rows,
@@ -174,7 +178,10 @@ def render_cells(sheet, cached, layout: dict, theme: list[str], budget: int) -> 
     ):
         for row, cached_row in zip(rows, cached_rows, strict=True):
             for cell, cached_cell in zip(row, cached_row, strict=True):
-                if not isinstance(cell, ReadOnlyCell) or (cell.value is None and not cell.has_style):
+                if not isinstance(cell, ReadOnlyCell):
+                    continue
+                border, fill = border_sides(cell, theme), fill_color(cell, theme)
+                if cell.value is None and not fill and not any(border.values()) and cell.coordinate not in anchors:
                     continue
                 cached_value = cached_cell.value
                 value, formula = cell.value, None
@@ -183,20 +190,20 @@ def render_cells(sheet, cached, layout: dict, theme: list[str], budget: int) -> 
                     if not isinstance(formula, str):
                         formula = None
                     value = cached_value
-                border = cell.border
+                font, alignment = cell.font, cell.alignment
                 rendered = {
                     "r": cell.row, "c": cell.column,
                     "v": excel_display(value, cell.number_format), "f": formula,
-                    "bold": bool(cell.font.bold), "italic": bool(cell.font.italic),
-                    "align": cell.alignment.horizontal, "wrap": bool(cell.alignment.wrap_text),
-                    "font_size": cell.font.sz,
-                    "border": {
-                        edge: side.style if side else None
-                        for edge, side in zip("trbl", (border.top, border.right, border.bottom, border.left))
-                    },
-                    "fill": fill_color(cell, theme),
+                    "bold": bool(font.bold), "italic": bool(font.italic),
+                    "underline": bool(font.underline), "strike": bool(font.strike),
+                    "align": alignment.horizontal, "valign": alignment.vertical,
+                    "wrap": bool(alignment.wrap_text), "shrink": bool(alignment.shrink_to_fit),
+                    "font_name": font.name, "font_size": font.sz,
+                    "border": border, "fill": fill,
                     "t": value_type(cached_value if cell.data_type == "f" else cell.value, cached_cell.data_type),
                 }
+                if indent := int(alignment.indent or 0):
+                    rendered["indent"] = indent
                 if color := font_color(cell, theme):
                     rendered["color"] = color
                 if rendered["t"] is None:
@@ -207,6 +214,22 @@ def render_cells(sheet, cached, layout: dict, theme: list[str], budget: int) -> 
                     return cells, 0
                 cells.append(rendered)
     return cells, budget
+
+
+def trim_to_used_range(layout: dict, cells: list[dict]) -> None:
+    ends = [range_boundaries(merge)[2:] for merge in layout["merges"]]
+    ends += [(cell["c"], cell["r"]) for cell in cells] or [(1, 1)]
+    max_col = min(max(col for col, _ in ends) + SPARE_COLS, MAX_COLS)
+    max_row = min(max(row for _, row in ends) + SPARE_ROWS, MAX_ROWS)
+    layout.update({
+        "max_row": max_row, "max_col": max_col,
+        "col_widths": {
+            col: width for col, width in layout["col_widths"].items() if column_index_from_string(col) <= max_col
+        },
+        "row_heights": {row: height for row, height in layout["row_heights"].items() if int(row) <= max_row},
+        "hidden_cols": [col for col in layout["hidden_cols"] if column_index_from_string(col) <= max_col],
+        "hidden_rows": [row for row in layout["hidden_rows"] if row <= max_row],
+    })
 
 
 def render_workbook(blob: BinaryIO, archive: ZipFile) -> dict:
@@ -224,6 +247,7 @@ def render_workbook(blob: BinaryIO, archive: ZipFile) -> dict:
             # openpyxl's streaming worksheet exposes cells but omits layout properties.
             layout, clipped = sheet_layout(archive, sheet._worksheet_path)
             cells, budget = render_cells(sheet, cached[sheet.title], layout, theme, budget) if budget else ([], 0)
+            trim_to_used_range(layout, cells)
             truncated |= clipped or budget == 0
             sheets.append({
                 "name": sheet.title, **layout,

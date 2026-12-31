@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { colPx, generalAlign, indexAt, mergeLookup, previewCandidates, prefix, rowPx, sheetOffsets, sheetWindow, spillExtent, visibleRange } from './sheet-window.ts'
+import { colPx, generalAlign, indexAt, mergeLookup, previewCandidates, prefix, rowPx, sheetOffsets, sheetWindow, visibleRange } from './sheet-window.ts'
 import type { PreviewCell, PreviewSheet } from './file-preview-types.ts'
 
 const cell = (r: number, c: number, v: string | null, t?: PreviewCell['t']): PreviewCell => ({ r, c, v, f: null, bold: false, italic: false, align: null, wrap: false, font_size: null, border: {}, fill: null, t })
@@ -43,38 +43,11 @@ describe('file reviewer utilities', () => {
     let result = sheetWindow({ ...sheet([cell(2, 2, 'merged')], ['B2:L2']), max_row: 30, max_col: 12 }, 2, 8, 4, 2)
     assert.deepEqual(result.merges, [{ r: 2, c: 2, endC: 12, endR: 2 }])
   })
-  it('stops string spill before a nonempty neighbor', () => {
-    let source = cell(9, 2, 'label', 's')
-    let cells = new Map([['9:2', source], ['9:6', cell(9, 6, 'number', 'n')]])
-    assert.deepEqual(spillExtent(source, cells, new Map(), 'left', 1, 8), { start: 2, end: 5 })
-  })
-  it('treats styled empty cells as empty and blank formulas as occupied', () => {
-    let source = cell(9, 2, 'label', 's')
-    let styledEmpty = cell(9, 3, '', undefined)
-    let formula = { ...cell(9, 4, '', undefined), f: '=IF(A1,"","")' }
-    assert.deepEqual(spillExtent(source, new Map([['9:2', source], ['9:3', styledEmpty], ['9:4', formula]]), new Map(), 'left', 1, 6), { start: 2, end: 3 })
-  })
-  it('blocks string spill at merged neighbors', () => {
-    let source = cell(9, 2, 'label', 's')
-    let merges = mergeLookup(['C9:D9']).lookup
-    assert.deepEqual(spillExtent(source, new Map([['9:2', source]]), merges, 'left', 1, 8), { start: 2, end: 2 })
-  })
-  it('spills only strings, including cached formula strings', () => {
-    for (let type of ['n', 'd', 'b', 'e'] as const) {
-      let source = cell(1, 2, 'value', type)
-      assert.deepEqual(spillExtent(source, new Map([['1:2', source]]), new Map(), 'left', 1, 5), { start: 2, end: 2 })
-    }
-    let formulaText = { ...cell(1, 2, 'cached string', 's'), f: '="cached string"' }
-    assert.deepEqual(spillExtent(formulaText, new Map([['1:2', formulaText]]), new Map(), 'left', 1, 5), { start: 2, end: 5 })
+  it('accepts the payload shape from before the layout fields', () => {
     let oldShape: PreviewSheet = { name: 'Old', max_row: 1, max_col: 1, col_widths: {}, row_heights: {}, merges: [], cells: [cell(1, 1, 'legacy')] }
-    assert.equal(oldShape.hidden_cols, undefined)
-    assert.equal(oldShape.cells[0]!.t, undefined)
+    assert.deepEqual(sheetOffsets(oldShape).colOffsets, [0, 64])
   })
   it('uses Excel general alignment by value type', () => {
     assert.deepEqual(['s', 'n', 'd', 'b', 'e'].map((type) => generalAlign(type as PreviewCell['t'])), ['left', 'right', 'right', 'center', 'center'])
-  })
-  it('spills right-aligned strings left', () => {
-    let source = cell(1, 4, 'right', 's')
-    assert.deepEqual(spillExtent(source, new Map([['1:4', source]]), new Map(), 'right', 1, 6), { start: 1, end: 4 })
   })
 })
