@@ -4,7 +4,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import os
+import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 import httpx
@@ -127,3 +131,11 @@ def test_stream_uses_admin_default(monkeypatch) -> None:
         asyncio.run(check_stream())
     finally:
         get_settings.cache_clear()
+
+
+if __name__ == "__main__":
+    import pytest
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        test_stream_uses_admin_default(monkeypatch)
+    print("test_chat_model_selection: ok")

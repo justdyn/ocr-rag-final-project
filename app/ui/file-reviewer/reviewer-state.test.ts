@@ -24,8 +24,14 @@ Object.assign(globalThis, {
 let { createReviewerState } = await import('./reviewer-state.ts')
 
 let focused: string[] = []
+let preventScroll: unknown[] = []
+let frame = () => new Promise((resolve) => setTimeout(resolve, 20))
 // Browsers ignore focus() on a disabled control.
-dom.HTMLElement.prototype.focus = function () { if (!this.hasAttribute('disabled')) focused.push(this.getAttribute('aria-label') ?? this.localName) }
+dom.HTMLElement.prototype.focus = function (options?: FocusOptions) {
+  if (this.hasAttribute('disabled')) return
+  focused.push(this.getAttribute('aria-label') ?? this.localName)
+  preventScroll.push(options?.preventScroll)
+}
 let draft = (fileId: string | null): PreviewCandidate =>
   ({ id: 'draft:a', filename: 'nota.jpeg', kind: 'image', src: 'blob:a', draft: { fileId } })
 let message = (fileId: string): ChatMessage => ({
@@ -62,7 +68,9 @@ it('previews a draft without a URL, hands over on Send, and closes when the draf
   state.props.onDraftPreviews([])
   await Promise.resolve()
   assert.equal(state.props.reviewerMode, 'none')
+  await frame()
   assert.deepEqual(focused, ['Message'])
+  assert.equal(preventScroll.at(-1), true)
   assert.deepEqual(entries, ['replace /chat/c1'])
 })
 
@@ -86,7 +94,51 @@ it('keeps a removed draft rendered until its close slide ends, then focuses an e
   for (let i = 0; i < 200 && mode() !== 'none'; i++) await new Promise((resolve) => setTimeout(resolve, 10))
   assert.equal(state.props.reviewerMode, 'none')
   assert.equal(state.props.reviewerCandidate, undefined)
+  await frame()
   assert.deepEqual(focused, ['Attach'])
+  assert.equal(preventScroll.at(-1), true)
+})
+
+it('returns focus without scrolling: visible opener, else a message control in view, else the region', async (t) => {
+  let abort = new AbortController()
+  let region = dom.document.createElement('div')
+  region.setAttribute('data-chat-scroll', ''); region.setAttribute('aria-label', 'Conversation')
+  region.getBoundingClientRect = () => ({ top: 0, bottom: 900 }) as DOMRect
+  let opener = dom.document.createElement('button')
+  opener.setAttribute('aria-label', 'Open file')
+  let top = 0
+  opener.getBoundingClientRect = () => ({ top, bottom: top + 40 }) as DOMRect
+  region.append(opener)
+  region.insertAdjacentHTML('beforeend', '<ul aria-live="polite"><li><button aria-label="Copy response"></button></li></ul>')
+  let copy = region.querySelector<HTMLElement>('li button')!
+  let copyTop = 200
+  copy.getBoundingClientRect = () => ({ top: copyTop, bottom: copyTop + 30 }) as DOMRect
+  copy.checkVisibility = () => true
+  dom.document.querySelector('[data-chat-host]')!.append(region)
+  t.after(() => { abort.abort(); region.remove() })
+  let tasks: (() => void)[] = []
+  let handle = { signal: abort.signal, update: () => {}, queueTask: (task: () => void) => tasks.push(task) }
+  let flush = () => { for (let task of tasks.splice(0)) task() }
+  let state = createReviewerState(handle as unknown as Parameters<typeof createReviewerState>[0], () => [message('sent')], () => 'c1')
+  flush()
+  let closeWithOpenerAt = async (before: number, restored: number) => {
+    top = before
+    state.props.onDraftPreviewOpen('sent', opener); flush()
+    focused = []; preventScroll = []
+    state.props.onReviewerClose(false)
+    // The page restore is queued by the render, after the focus task.
+    tasks.push(() => { top = restored })
+    flush()
+    assert.deepEqual(focused, [], 'the choice waits for the frame after the restore')
+    await frame()
+    return { focused, preventScroll }
+  }
+  assert.deepEqual(await closeWithOpenerAt(-500, 300), { focused: ['Open file'], preventScroll: [true] })
+  assert.deepEqual(await closeWithOpenerAt(300, -500), { focused: ['Copy response'], preventScroll: [true] })
+  copyTop = -900
+  assert.deepEqual(await closeWithOpenerAt(300, -500), { focused: ['Conversation'], preventScroll: [true] })
+  opener.remove()
+  assert.deepEqual(await closeWithOpenerAt(300, 300), { focused: ['Message'], preventScroll: [true] })
 })
 
 it('remembers full view across reviewer openings and reloads, and a ?view= link still wins', async (t) => {

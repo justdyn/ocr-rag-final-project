@@ -1,7 +1,8 @@
 /**
  * Main chat column — hero, thread, SSE send (app/ui/ clientEntry, §3.5).
  * Composer attach/implicit-KB lives in chat-shell-composer.tsx (§2.2).
- * Viewport follow / ↓ / generating dots: .docs/prd/prds/chat-viewport.md.
+ * Viewport follow / ↓ / generating dots: .docs/prd/prds/chat-viewport.md,
+ * and chat-viewport-open-at-bottom.md for open pin / resize.
  */
 import { clientEntry, type Handle, type SerializableProps } from 'remix/component'
 
@@ -10,15 +11,20 @@ import { renderChatShellThread } from './chat-shell-thread-view.tsx'
 import { chatShellScopeKey } from '../utils/chat-shell-scope.ts'
 import { shellChatHref } from '../utils/chat-shell-urls.ts'
 import {
-  CHAT_BOTTOM_THRESHOLD_PX,
   createFollowScrollScheduler,
   distanceFromBottom,
   followAfterScroll,
+  followingAfterResize,
+  resizeAction,
+  scrollFabVisible,
+  type ViewportResize,
 } from '../utils/chat-scroll.ts'
 import {
   animate,
   animateScrollBottom,
   animateScrollFab,
+  pinScrollBottom,
+  smoothScrollerBusy,
   stopScrollBottom,
 } from '../utils/motion.ts'
 import {
@@ -43,6 +49,8 @@ import { takePendingChatKnowledge } from '../utils/library-attach.ts'
 import { paintGeneratingIndicator, updateDockDepth } from './chat-shell/dock-depth.ts'
 import { createReviewerState } from './file-reviewer/reviewer-state.ts'
 import { smoothChatScroll } from './chat-shell/chat-lenis.ts'
+import { createScrollSurfaces } from './chat-shell/chat-scroll-surfaces.ts'
+import { observeChatViewport } from './chat-shell/chat-viewport.ts'
 
 export interface ChatShellMainPanelProps extends SerializableProps {
   authenticated?: boolean
@@ -95,16 +103,24 @@ export const ChatShellMainPanel = clientEntry(
     let composerReset = 0
     let shouldAutoFollow = true
     let showScrollFab = false
-    let boundScrollNode: HTMLElement | null = null
     let smoothScroll: AbortController | null = null
     let lastScrollTop: number | null = null
+    let lastRegionWidth = 0
     let dockDepthAnimation: ReturnType<typeof animate> | undefined
     const reviewer = createReviewerState(handle, () => messages, () => conversationId)
 
     let followScroll = createFollowScrollScheduler({
       getEl: () => listEl,
       shouldFollow: () => shouldAutoFollow,
-      scrollToBottom: animateScrollBottom,
+      scrollToBottom: (el, mode) => animateScrollBottom(el, mode, syncFabFromMeasure),
+      pinToBottom: pinScrollBottom,
+      isBusy: () => (listEl ? smoothScrollerBusy(listEl) : false),
+    })
+    const surfaces = createScrollSurfaces({
+      getRegion: () => listEl, getMessages: () => messages,
+      getFollowing: () => shouldAutoFollow, setFollowing: (following) => { shouldAutoFollow = following },
+      placeNow: followScroll.placeNow, pinNow: followScroll.pinNow,
+      syncFab: syncFabFromMeasure, queueTask: (task) => handle.queueTask(task),
     })
 
     handle.signal.addEventListener('abort', () => {
@@ -112,10 +128,6 @@ export const ChatShellMainPanel = clientEntry(
       followScroll.cancel()
       dockDepthAnimation?.stop()
       smoothScroll?.abort()
-      if (boundScrollNode) {
-        boundScrollNode.removeEventListener('scroll', onListScroll)
-        boundScrollNode = null
-      }
     })
 
     if (typeof window !== 'undefined') {
@@ -143,8 +155,32 @@ export const ChatShellMainPanel = clientEntry(
       })
     }
 
+    function syncFabFromMeasure() {
+      if (!listEl || listEl.clientHeight === 0) return
+      syncScrollFab(scrollFabVisible(distanceFromBottom(listEl), messages.length))
+    }
+
+    function openPin() {
+      shouldAutoFollow = true
+      followScroll.pinNow()
+      syncFabFromMeasure()
+    }
+
+    function onViewportResize(change: ViewportResize) {
+      let rewrapped = listEl?.clientWidth !== lastRegionWidth
+      lastRegionWidth = listEl?.clientWidth ?? 0
+      // Hidden, the region measures 0 from the bottom; that is not the user reaching it.
+      if (!listEl || change.clientHeight === 0 || surfaces.holdWhileColumnsMove()) return
+      shouldAutoFollow = followingAfterResize(shouldAutoFollow, distanceFromBottom(listEl))
+      let action = resizeAction({ ...change, following: shouldAutoFollow, rewrapped })
+      if (action === 'pin') openPin()
+      else if (action === 'follow') followScroll.schedule()
+      else if (action === 'sync') syncFabFromMeasure()
+    }
+
     function onListScroll() {
-      if (!listEl) return
+      // Hidden under the full-screen reviewer: its zeros must not rewrite lastScrollTop.
+      if (!listEl || listEl.clientHeight === 0) return
       let top = listEl.scrollTop
       if ((top > 1) !== ((lastScrollTop ?? 0) > 1)) {
         dockDepthAnimation = updateDockDepth(listEl, top > 1, dockDepthAnimation)
@@ -159,32 +195,32 @@ export const ChatShellMainPanel = clientEntry(
         isProgrammaticScroll: followScroll.isProgrammaticScroll(),
       })
       lastScrollTop = top
-      if (follow === null) return
+      // Scroll anchoring moves a rewrapped thread before the resize observer runs. That is not the user.
+      if (follow === null || listEl.clientWidth !== lastRegionWidth) return
       if (!follow) stopScrollBottom(listEl)
       shouldAutoFollow = follow
-      syncScrollFab(distance > CHAT_BOTTOM_THRESHOLD_PX && messages.length > 0)
+      syncFabFromMeasure()
     }
 
     function bindListScroll(node: HTMLElement) {
+      if (listEl === node) return
       listEl = node
-      if (boundScrollNode === node) return
-      if (boundScrollNode) {
-        boundScrollNode.removeEventListener('scroll', onListScroll)
-      }
-      boundScrollNode = node
       lastScrollTop = node.scrollTop
+      lastRegionWidth = node.clientWidth
       updateDockDepth(node, lastScrollTop > 1)
-      node.addEventListener('scroll', onListScroll, { passive: true })
       smoothScroll?.abort()
       smoothScroll = new AbortController()
+      node.addEventListener('scroll', onListScroll, { passive: true, signal: smoothScroll.signal })
       smoothChatScroll(node, smoothScroll.signal)
+      observeChatViewport(node, node.firstElementChild as HTMLElement, onViewportResize, smoothScroll.signal)
+      if (messages.length > 0) handle.queueTask(openPin)
     }
 
     function requestFollowScroll() {
       handle.queueTask(() => {
         if (shouldAutoFollow) followScroll.schedule()
         // Paused: new lines grow the gap without a scroll event, so surface ↓ here.
-        else if (listEl) syncScrollFab(distanceFromBottom(listEl) > CHAT_BOTTOM_THRESHOLD_PX && messages.length > 0)
+        else syncFabFromMeasure()
       })
     }
 
@@ -198,8 +234,10 @@ export const ChatShellMainPanel = clientEntry(
       handle.queueTask(() => paintGeneratingIndicator(generatingEl, generatingDots, active))
     }
 
-    function applyServerScope(props: ChatShellMainPanelProps) {
+    /** Shared by a soft-nav to another chat (inside render) and New chat. */
+    function clearConversation() {
       reviewer.reset()
+      surfaces.reset()
       spjDraft = null
       spjDraftOpener = null
       abortController?.abort()
@@ -207,42 +245,36 @@ export const ChatShellMainPanel = clientEntry(
       streaming = false
       streamError = null
       showScopePrompt = false
+      composerReset += 1
+      shouldAutoFollow = true
+      syncGeneratingIndicator(false)
+    }
+
+    function applyServerScope(props: ChatShellMainPanelProps) {
+      clearConversation()
       knowledgeId = props.activeKnowledgeId ?? null
       knowledgeName = props.activeKnowledgeName ?? null
       conversationId = props.initialConversationId ?? null
       conversationTitle = props.initialConversationTitle ?? null
       messages = cloneInitialMessages(props.initialMessages ?? [])
       appliedFromPropsKey = chatShellScopeKey(knowledgeId, conversationId)
-      composerReset += 1
-      shouldAutoFollow = true
       // Runs inside render on a scope change: no handle.update() here.
       if (showScrollFab) { showScrollFab = false; handle.queueTask(() => { if (scrollFabEl) animateScrollFab(scrollFabEl, false) }) }
-      syncGeneratingIndicator(false)
-      if (messages.length > 0) requestFollowScroll()
+      if (messages.length > 0) handle.queueTask(openPin)
     }
 
     function resetToNewChat() {
-      reviewer.reset()
-      spjDraft = null
-      spjDraftOpener = null
-      abortController?.abort()
-      abortController = null
-      streaming = false
+      clearConversation()
       knowledgeId = null
       knowledgeName = null
       conversationId = null
       conversationTitle = null
       messages = []
-      streamError = null
-      showScopePrompt = false
-      shouldAutoFollow = true
       syncScrollFab(false)
-      syncGeneratingIndicator(false)
       appliedFromPropsKey = chatShellScopeKey(
         handle.props.activeKnowledgeId,
         handle.props.initialConversationId,
       )
-      composerReset += 1
       handle.update()
     }
 
@@ -430,6 +462,7 @@ export const ChatShellMainPanel = clientEntry(
       if (propScopeKey !== appliedFromPropsKey) {
         applyServerScope(handle.props)
       }
+      surfaces.onRender(reviewer.props.reviewerMode)
 
       return renderChatShellThread({
         authenticated, messages, knowledgeId, knowledgeName, conversationId,

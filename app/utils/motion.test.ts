@@ -19,9 +19,12 @@ import {
   entranceUserBubble,
   FOLLOW_SCROLL_SECONDS,
   jumpScrollSeconds,
+  pinScrollBottom,
   registerSmoothScroller,
   scrollBottomTarget,
   scrollTweenRef,
+  setScrollTopSynced,
+  smoothScrollerBusy,
   stopScrollBottom,
 } from './motion.ts'
 
@@ -113,11 +116,13 @@ describe('animateScrollBottom with a smooth scroller', () => {
     let calls: { target: number; duration: number; easing: (t: number) => number }[] = []
     let fake = { scrollTop: 100, scrollHeight: 2900, clientHeight: 400 }
     let el = fake as HTMLElement
-    let unregister = registerSmoothScroller(el, { scrollTo: (target, options) => { calls.push({ target, ...options }) }, cancel: () => {} })
+    let unregister = registerSmoothScroller(el, { scrollTo: (target, options) => { calls.push({ target, ...options }); options.onComplete?.() }, cancel: () => {}, sync: () => {}, isBusy: () => false })
     let savedTween = scrollTweenRef.current
     scrollTweenRef.current = () => { throw new Error('framer tween must not run beside Lenis') }
     try {
-      let ms = animateScrollBottom(el, 'jump')
+      let completed = 0
+      let ms = animateScrollBottom(el, 'jump', () => { completed += 1 })
+      assert.equal(completed, 1, 'the engine reports the end of the glide so ↓ can be measured again')
       assert.equal(calls[0]!.target, 2500)
       assert.equal(ms, jumpScrollSeconds(2400) * 1000)
       assert.equal(calls[0]!.easing(1), 1)
@@ -134,6 +139,32 @@ describe('animateScrollBottom with a smooth scroller', () => {
       unregister()
       scrollTweenRef.current = savedTween
     }
+  })
+
+  it('pins in one write, then syncs the engine once', () => {
+    let el = { scrollTop: 1212, scrollHeight: 2006, clientHeight: 411 } as HTMLElement
+    let syncedAt: number[] = []
+    let busy = true
+    let unregister = registerSmoothScroller(el, {
+      scrollTo: () => { throw new Error('a pin never glides') },
+      cancel: () => {},
+      sync: () => { syncedAt.push(el.scrollTop) },
+      isBusy: () => busy,
+    })
+    try {
+      pinScrollBottom(el)
+      assert.equal(el.scrollTop, 1595)
+      assert.deepEqual(syncedAt, [1595])
+      setScrollTopSynced(el, 640)
+      assert.equal(el.scrollTop, 640)
+      assert.deepEqual(syncedAt, [1595, 640])
+      assert.equal(smoothScrollerBusy(el), true)
+      busy = false
+      assert.equal(smoothScrollerBusy(el), false)
+    } finally {
+      unregister()
+    }
+    assert.equal(smoothScrollerBusy(el), false, 'no engine, never busy')
   })
 
   it('jump length grows with distance within 0.35s and 0.9s', () => {

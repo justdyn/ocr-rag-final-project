@@ -8,6 +8,7 @@ import { SHELL_COPY } from '../../utils/chat-shell-copy.ts'
 import { prefersReducedMotion } from '../../utils/motion.ts'
 import { resolveReviewerView, reviewerViewPref, type ReviewerView } from '../../utils/reviewer-view-pref.ts'
 import { canSplitReviewer, watchReviewerLayout } from '../chat-shell/sidebar-reviewer-layout.ts'
+import { firstVisibleFocusable, isInsideVisible } from '../chat-shell/chat-scroll-surfaces.ts'
 import { motionSeconds, parseTracks, reviewerAnimation, reviewerTracksAnimation } from './reviewer-motion.ts'
 
 export function createReviewerState(
@@ -88,13 +89,17 @@ export function createReviewerState(
       const opener = previewTrigger
       previewTrigger = null
       // Checked after the render: removing or sending a draft unmounts the thumb that opened it.
-      if (opener) handle.queueTask(() => {
+      // The frame lets the page position, restored by a later task of that render, settle first.
+      if (opener) handle.queueTask(() => requestAnimationFrame(() => {
         const composer = '[data-chat-host] section[aria-label="Message composer"]'
         const textarea = document.querySelector<HTMLTextAreaElement>(`${composer} textarea`)
         // The textarea is disabled while a reply streams, and focusing it would leave focus on <body>.
         const fallback = textarea?.disabled ? document.querySelector<HTMLElement>(`${composer} button:not([disabled])`) : textarea
-        ;(opener.isConnected ? opener : fallback)?.focus()
-      })
+        const region = document.querySelector<HTMLElement>('[data-chat-scroll]')
+        const target = !opener.isConnected ? fallback
+          : !region || isInsideVisible(region, opener) ? opener : firstVisibleFocusable(region) ?? region
+        target?.focus({ preventScroll: true })
+      }))
     }
   }
 
