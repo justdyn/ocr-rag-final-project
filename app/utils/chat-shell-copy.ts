@@ -42,6 +42,7 @@ export const SHELL_COPY = {
     'Add one or more documents with the + button. Each chat keeps its own attachments — they are not shared with other chats.',
   newChat: 'New chat',
   conversations: 'Recent chats',
+  conversationRegion: 'Conversation',
   conversationSearchLabel: 'Search conversations',
   conversationSearchPlaceholder: 'Search...',
   conversationSearchEmpty: 'No matching chats',

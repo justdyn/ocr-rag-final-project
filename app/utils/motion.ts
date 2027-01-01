@@ -91,8 +91,15 @@ export const scrollTweenRef: {
  * programmatic scrolls go through it: writing scrollTop beside it would fight its own animation.
  */
 export type SmoothScroller = {
-  scrollTo(target: number, options: { duration: number; easing: (t: number) => number; force?: boolean }): void
+  scrollTo(
+    target: number,
+    options: { duration: number; easing: (t: number) => number; force?: boolean; onComplete?: () => void },
+  ): void
   cancel(): void
+  /** Match the engine's cached position to the live scrollTop. */
+  sync(): void
+  /** True while a programmatic glide runs and the user has not taken over. */
+  isBusy(): boolean
 }
 
 let smoothScrollers = new WeakMap<HTMLElement, SmoothScroller>()
@@ -102,6 +109,10 @@ export function registerSmoothScroller(el: HTMLElement, scroller: SmoothScroller
   return () => {
     if (smoothScrollers.get(el) === scroller) smoothScrollers.delete(el)
   }
+}
+
+export function smoothScrollerBusy(el: HTMLElement): boolean {
+  return smoothScrollers.get(el)?.isBusy() ?? false
 }
 
 /** Follow while tokens stream: short, so every frame's retarget stays close behind the newest line. */
@@ -218,10 +229,16 @@ export function pressFeedback() {
  * Returns the glide length in ms so the follow scheduler can treat the whole glide as programmatic.
  * `jump` is the ↓ button; `follow` is streaming. A follow request during a jump keeps the jump's
  * remaining time, so new tokens retarget the glide instead of cutting it short.
+ * `onComplete` runs when the registered scroller finishes, or right after the reduced-motion jump.
  */
-export function animateScrollBottom(el: HTMLElement, mode: 'follow' | 'jump' = 'follow'): number {
+export function animateScrollBottom(
+  el: HTMLElement,
+  mode: 'follow' | 'jump' = 'follow',
+  onComplete?: () => void,
+): number {
   if (prefersReducedMotion()) {
     el.scrollTop = el.scrollHeight
+    onComplete?.()
     return 0
   }
   let from = el.scrollTop
@@ -240,7 +257,7 @@ export function animateScrollBottom(el: HTMLElement, mode: 'follow' | 'jump' = '
   activeScrollAnims.delete(el)
   let smooth = smoothScrollers.get(el)
   if (smooth) {
-    smooth.scrollTo(to, { duration: seconds, easing, force: true })
+    smooth.scrollTo(to, { duration: seconds, easing, force: true, onComplete })
   } else {
     activeScrollAnims.set(el, scrollTweenRef.current(from, to, seconds, (value) => {
       el.scrollTop = value
@@ -257,6 +274,17 @@ export function stopScrollBottom(el: HTMLElement): void {
   activeScrollAnims.get(el)?.stop()
   activeScrollAnims.delete(el)
   jumpEnds.delete(el)
+}
+
+/** Instant move, then sync the engine so its next glide starts from here. */
+export function setScrollTopSynced(el: HTMLElement, top: number): void {
+  stopScrollBottom(el)
+  el.scrollTop = top
+  smoothScrollers.get(el)?.sync()
+}
+
+export function pinScrollBottom(el: HTMLElement): void {
+  setScrollTopSynced(el, scrollBottomTarget(el))
 }
 
 /**

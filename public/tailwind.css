@@ -3059,11 +3059,6 @@
       pointer-events: auto;
     }
   }
-  .\[\&\>button\]\:min-h-6 {
-    &>button {
-      min-height: calc(var(--spacing) * 6);
-    }
-  }
   .\[\&\>button\]\:min-h-7 {
     &>button {
       min-height: calc(var(--spacing) * 7);

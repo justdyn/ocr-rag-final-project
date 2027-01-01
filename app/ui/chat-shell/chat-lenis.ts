@@ -30,6 +30,14 @@ export function keepNativeScroll(node: HTMLElement): boolean {
   return role === 'menu' || role === 'listbox'
 }
 
+/**
+ * Lenis glides from its cached position, which a chat switch or an instant pin leaves stale until the
+ * next scroll event. Reset only on real drift: a reset also stops the user's own wheel smoothing.
+ */
+export function syncLenisToScroll(lenis: { animatedScroll: number; actualScroll: number; reset(): void }) {
+  if (Math.abs(lenis.animatedScroll - lenis.actualScroll) > 1) lenis.reset()
+}
+
 export function smoothChatScroll(wrapper: HTMLElement, signal: AbortSignal): Lenis | null {
   if (signal.aborted || prefersReducedMotion()) return null
   let content = wrapper.firstElementChild
@@ -47,9 +55,23 @@ export function smoothChatScroll(wrapper: HTMLElement, signal: AbortSignal): Len
     lenis.start()
   }
   wrapper.addEventListener('touchstart', interrupt, { passive: true, signal })
+  // `reset` is private in Lenis' types, but it is the only call that both re-reads scrollTop and ends the glide.
+  let position = lenis as unknown as Parameters<typeof syncLenisToScroll>[0]
+  let programmatic = false
+  let release = () => { programmatic = false }
+  for (let type of ['wheel', 'touchstart', 'keydown']) {
+    wrapper.addEventListener(type, release, { passive: true, signal })
+  }
   let unregister = registerSmoothScroller(wrapper, {
-    scrollTo: (target, options) => lenis.scrollTo(target, options),
+    scrollTo: (target, options) => {
+      syncLenisToScroll(position)
+      programmatic = true
+      lenis.scrollTo(target, { ...options, onComplete: () => { release(); options.onComplete?.() } })
+    },
     cancel: interrupt,
+    // A pin replaces any glide, and the reset drops that glide's onComplete, so release here too.
+    sync: () => { release(); syncLenisToScroll(position) },
+    isBusy: () => programmatic,
   })
   signal.addEventListener('abort', () => {
     unregister()

@@ -72,6 +72,59 @@ export function followAfterScroll(opts: {
   return opts.distance <= (opts.thresholdPx ?? CHAT_BOTTOM_THRESHOLD_PX)
 }
 
+/** ↓ shows only from the measured distance, and never on an empty chat. */
+export function scrollFabVisible(distance: number, messageCount: number): boolean {
+  return distance > CHAT_BOTTOM_THRESHOLD_PX && messageCount > 0
+}
+
+export type ViewportResize = { clientHeight: number; prevClientHeight: number; contentGrew: boolean }
+
+/** What a region or content resize asks for (CV-11). Zero height means the reviewer hid the chat column. */
+export function resizeAction(
+  { clientHeight, prevClientHeight, contentGrew, following, rewrapped }:
+    ViewportResize & { following: boolean; rewrapped?: boolean },
+): 'ignore' | 'pin' | 'follow' | 'sync' {
+  if (clientHeight === 0) return 'ignore'
+  // A new width rewraps the whole thread (split opens or closes), so it pins like a new height.
+  if (following && (rewrapped || clientHeight !== prevClientHeight)) return 'pin'
+  if (following && contentGrew) return 'follow'
+  return 'sync'
+}
+
+/** At the bottom means following, whoever moved the thread there (CV-20). */
+export function followingAfterResize(following: boolean, distance: number): boolean {
+  return following || distance <= SCROLL_CLAMP_EPSILON_PX
+}
+
+export type ReviewerMode = 'none' | 'split' | 'full' | 'full-chat' | 'sheet-chat'
+
+/** Which reading position a reviewer mode shows; `full` hides the chat. */
+export function surfaceOf(mode: ReviewerMode): 'page' | 'floating' | null {
+  if (mode === 'none' || mode === 'split') return 'page'
+  if (mode === 'full-chat' || mode === 'sheet-chat') return 'floating'
+  return null
+}
+
+/** `offset` is the message's top measured from the content top; `height` lets it survive a rewrap. */
+export type ScrollSnapshot = {
+  following: boolean
+  anchor: { localId: string; offset: number; height: number } | null
+}
+
+/** Reading inside a message keeps the fraction read; a message below the reading line keeps its gap. */
+export function scaledAnchorOffset(anchor: { offset: number; height: number }, newHeight: number): number {
+  return anchor.offset < 0 && anchor.height > 0 ? anchor.offset * newHeight / anchor.height : anchor.offset
+}
+
+export function restorePlan(snapshot: ScrollSnapshot | undefined, anchorFound: boolean): { kind: 'pin' | 'anchor' } {
+  return { kind: !snapshot || snapshot.following || !anchorFound ? 'pin' : 'anchor' }
+}
+
+/** scrollTop that puts a row back at its saved offset from the content top. */
+export function anchorScrollTop(currentTop: number, rowTop: number, contentTop: number, offset: number): number {
+  return currentTop + (rowTop - contentTop) - offset
+}
+
 export type FollowScrollMode = 'follow' | 'jump'
 
 /** One scroll action per animation frame while content grows (SSE tokens). */
@@ -80,9 +133,16 @@ export function createFollowScrollScheduler(opts: {
   shouldFollow: () => boolean
   /** May return the glide length in ms; a glide longer than the grace window extends it. */
   scrollToBottom: (el: HTMLElement, mode: FollowScrollMode) => number | void
+  /** Instant move to the bottom, used by `pinNow`. */
+  pinToBottom?: (el: HTMLElement) => void
+  /** True while our own glide still runs; late frames can outlast the wall-clock grace. */
+  isBusy?: () => boolean
 }): {
   schedule: () => void
   followNow: () => void
+  pinNow: () => void
+  /** Instant move of our own, counted as programmatic. */
+  placeNow: (place: (el: HTMLElement) => void) => void
   cancel: () => void
   /** True while scroll events on the region are ours, not the user's. */
   isProgrammaticScroll: () => boolean
@@ -127,9 +187,22 @@ export function createFollowScrollScheduler(opts: {
     if (el) run(el, 'jump')
   }
 
-  function isProgrammaticScroll() {
-    return Date.now() < programmaticUntil
+  function placeNow(place: (el: HTMLElement) => void) {
+    cancel()
+    let el = opts.getEl()
+    if (!el) return
+    programmaticUntil = Date.now() + PROGRAMMATIC_SCROLL_GRACE_MS
+    place(el)
   }
 
-  return { schedule, followNow, cancel, isProgrammaticScroll }
+  /** Open and resize: land at the bottom in one step, with no glide. */
+  function pinNow() {
+    placeNow((el) => opts.pinToBottom?.(el))
+  }
+
+  function isProgrammaticScroll() {
+    return Date.now() < programmaticUntil || (opts.isBusy?.() ?? false)
+  }
+
+  return { schedule, followNow, pinNow, placeNow, cancel, isProgrammaticScroll }
 }

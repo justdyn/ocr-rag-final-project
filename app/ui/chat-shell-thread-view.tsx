@@ -148,6 +148,9 @@ export function renderChatShellThread({
         data-empty={showEmptyStage ? 'true' : 'false'}
         data-chat-scroll=""
         data-lenis-prevent=""
+        tabIndex={-1}
+        role="region"
+        aria-label={SHELL_COPY.conversationRegion}
       >
         <div mix={chatColumnStyle}>
           <div

@@ -9,6 +9,13 @@ import {
   isNearBottom,
   PROGRAMMATIC_SCROLL_GRACE_MS,
   shouldEvaluateScroll,
+  resizeAction,
+  scrollFabVisible,
+  anchorScrollTop,
+  followingAfterResize,
+  restorePlan,
+  scaledAnchorOffset,
+  surfaceOf,
 } from './chat-scroll.ts'
 
 function fakeScroller(partial: {
@@ -198,6 +205,136 @@ describe('chat-scroll', () => {
       assert.equal(s.isProgrammaticScroll(), false)
     } finally {
       mock.timers.reset()
+    }
+  })
+
+  it('scrollFabVisible needs more than 80px and at least one message', () => {
+    assert.equal(scrollFabVisible(80, 3), false)
+    assert.equal(scrollFabVisible(81, 3), true)
+    assert.equal(scrollFabVisible(81, 0), false)
+  })
+
+  it('resizeAction ignores a hidden region, pins on height change, follows growth, else syncs', () => {
+    let base = { clientHeight: 768, prevClientHeight: 768, contentGrew: false, following: true }
+    assert.equal(resizeAction({ ...base, clientHeight: 0, contentGrew: true }), 'ignore')
+    assert.equal(resizeAction({ ...base, clientHeight: 411 }), 'pin')
+    assert.equal(resizeAction({ ...base, prevClientHeight: 0, contentGrew: true }), 'pin')
+    assert.equal(resizeAction({ ...base, contentGrew: true, rewrapped: true }), 'pin')
+    assert.equal(resizeAction({ ...base, rewrapped: true, following: false }), 'sync')
+    assert.equal(resizeAction({ ...base, contentGrew: true }), 'follow')
+    assert.equal(resizeAction(base), 'sync')
+    assert.equal(resizeAction({ ...base, clientHeight: 411, contentGrew: true, following: false }), 'sync')
+  })
+
+  it('a busy glide keeps late scroll events programmatic after the grace window', () => {
+    let busy = true
+    mock.timers.enable({ apis: ['Date'] })
+    try {
+      mock.timers.setTime(3_000_000)
+      let s = createFollowScrollScheduler({
+        getEl: () => ({}) as HTMLElement,
+        shouldFollow: () => true,
+        scrollToBottom: () => 200,
+        isBusy: () => busy,
+      })
+      let lateFrame = () => followAfterScroll({
+        top: 900, lastTop: 600, distance: 312, isProgrammaticScroll: s.isProgrammaticScroll(),
+      })
+      s.followNow()
+      mock.timers.tick(PROGRAMMATIC_SCROLL_GRACE_MS + 1)
+      assert.equal(lateFrame(), null, 'our own late frame must not pause follow')
+      busy = false
+      assert.equal(lateFrame(), false, 'once the glide ends the same event is the user')
+    } finally {
+      mock.timers.reset()
+    }
+  })
+
+  it('pinNow drops a scheduled follow and pins once', () => {
+    let frames = new Map<number, FrameRequestCallback>()
+    let prevRaf = globalThis.requestAnimationFrame
+    let prevCancel = globalThis.cancelAnimationFrame
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      frames.set(frames.size + 1, cb)
+      return frames.size
+    }) as typeof requestAnimationFrame
+    globalThis.cancelAnimationFrame = ((id: number) => { frames.delete(id) }) as typeof cancelAnimationFrame
+    try {
+      let glides = 0
+      let pins = 0
+      let s = createFollowScrollScheduler({
+        getEl: () => ({}) as HTMLElement,
+        shouldFollow: () => true,
+        scrollToBottom: () => { glides += 1 },
+        pinToBottom: () => { pins += 1 },
+      })
+      s.schedule()
+      s.pinNow()
+      for (let frame of frames.values()) frame(0)
+      assert.deepEqual({ glides, pins }, { glides: 0, pins: 1 })
+      assert.equal(s.isProgrammaticScroll(), true, 'the pin fires a scroll event of its own')
+    } finally {
+      globalThis.requestAnimationFrame = prevRaf
+      globalThis.cancelAnimationFrame = prevCancel
+    }
+  })
+
+  it('surfaceOf groups the five reviewer modes', () => {
+    assert.deepEqual(
+      (['none', 'split', 'full-chat', 'sheet-chat', 'full'] as const).map(surfaceOf),
+      ['page', 'page', 'floating', 'floating', null],
+    )
+  })
+
+  it('restorePlan pins unless a paused snapshot still has its message', () => {
+    let anchor = { localId: 'm3', offset: -40, height: 120 }
+    assert.equal(restorePlan(undefined, true).kind, 'pin')
+    assert.equal(restorePlan({ following: true, anchor }, true).kind, 'pin')
+    assert.equal(restorePlan({ following: false, anchor }, false).kind, 'pin')
+    assert.equal(restorePlan({ following: false, anchor }, true).kind, 'anchor')
+  })
+
+  it('anchorScrollTop moves a row back to its saved offset', () => {
+    // The row sits 300px below the content top and belongs 40px above it.
+    assert.equal(anchorScrollTop(1000, 362, 62, -40), 1340)
+  })
+
+  it('scaledAnchorOffset scales only inside a message with a known height', () => {
+    assert.equal(scaledAnchorOffset({ offset: -60, height: 120 }, 60), -30)
+    assert.equal(scaledAnchorOffset({ offset: 16, height: 120 }, 60), 16)
+    assert.equal(scaledAnchorOffset({ offset: -60, height: 0 }, 60), -60)
+  })
+
+  it('followingAfterResize turns follow on at the bottom and never off', () => {
+    assert.equal(followingAfterResize(false, 2), true)
+    assert.equal(followingAfterResize(false, 3), false)
+    assert.equal(followingAfterResize(true, 400), true)
+  })
+
+  it('placeNow drops a scheduled follow, places once and counts as programmatic', () => {
+    let frames = new Map<number, FrameRequestCallback>()
+    let prevRaf = globalThis.requestAnimationFrame
+    let prevCancel = globalThis.cancelAnimationFrame
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.set(1, cb); return 1 }) as typeof requestAnimationFrame
+    globalThis.cancelAnimationFrame = ((id: number) => { frames.delete(id) }) as typeof cancelAnimationFrame
+    try {
+      let region = {} as HTMLElement
+      let glides = 0
+      let placed: HTMLElement[] = []
+      let s = createFollowScrollScheduler({
+        getEl: () => region,
+        shouldFollow: () => true,
+        scrollToBottom: () => { glides += 1 },
+      })
+      s.schedule()
+      assert.equal(s.isProgrammaticScroll(), false)
+      s.placeNow((el) => { placed.push(el) })
+      for (let frame of frames.values()) frame(0)
+      assert.deepEqual({ glides, placed: placed.length, same: placed[0] === region }, { glides: 0, placed: 1, same: true })
+      assert.equal(s.isProgrammaticScroll(), true)
+    } finally {
+      globalThis.requestAnimationFrame = prevRaf
+      globalThis.cancelAnimationFrame = prevCancel
     }
   })
 })

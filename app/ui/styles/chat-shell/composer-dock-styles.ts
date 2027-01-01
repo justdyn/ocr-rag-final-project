@@ -15,6 +15,7 @@ export const chatScrollRegionStyle = css({
   overscrollBehavior: 'contain',
   paddingTop: '52px',
   marginTop: 'var(--reviewer-chat-scroll-top, 0px)',
+  '&:focus-visible': { outline: '2px solid var(--color-oai-accent-blue)', outlineOffset: '-2px' },
   '&[data-empty="false"]': {
     rowGap: '24px',
     '& > :first-child': { flex: '1 0 auto' },
