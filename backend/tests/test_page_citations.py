@@ -79,6 +79,7 @@ def test_upload_stays_ready_without_page_for_unpaginated_sources(tmp_path, monke
                 status = await client.get(f"/api/files/{file_id}/status")
                 assert status.json() == {
                     "id": file_id, "status": "ready", "extraction_method": method, "error": None,
+                    "progress": None,
                 }
             async with session() as db:
                 chunk = (await db.scalars(select(DocumentChunk))).one()
